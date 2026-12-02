@@ -1,0 +1,40 @@
+{
+  "name": "infravault",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Infra Inventory System — Infrastructure Inventory & CMDB",
+  "workspaces": [
+    "packages/*",
+    "backend",
+    "frontend"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build:shared": "npm run build -w @infravault/shared",
+    "build": "npm run build:shared && npm run build -w @infravault/backend && npm run build -w @infravault/frontend",
+    "dev": "npm run build:shared && concurrently -k -n api,web -c blue,magenta \"npm run dev -w @infravault/backend\" \"npm run dev -w @infravault/frontend\"",
+    "typecheck": "npm run build:shared && npm run typecheck -w @infravault/backend && npm run typecheck -w @infravault/frontend",
+    "lint": "eslint .",
+    "test": "npm run test -w @infravault/backend && npm run test -w @infravault/frontend",
+    "db:migrate": "npm run db:migrate -w @infravault/backend",
+    "db:deploy": "npm run db:deploy -w @infravault/backend",
+    "db:seed": "npm run db:seed -w @infravault/backend",
+    "backfill:discovery-assets": "npm run backfill:discovery-assets -w @infravault/backend",
+    "bootstrap:admin": "npm run bootstrap:admin -w @infravault/backend",
+    "infra:up": "docker compose -f docker-compose.dev.yml up -d",
+    "infra:down": "docker compose -f docker-compose.dev.yml down",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.65.1",
+    "concurrently": "^10.0.7",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^16.5.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.73.0"
+  }
+}

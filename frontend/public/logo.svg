@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">Infra Inventory System</title>
+  <defs>
+    <linearGradient id="bg" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="0.58" stop-color="#12275c"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="middle" x1="112" y1="262" x2="400" y2="342" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#dbeafe"/>
+      <stop offset="1" stop-color="#60a5fa"/>
+    </linearGradient>
+    <linearGradient id="bottom" x1="112" y1="330" x2="400" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#a5f3fc"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="translate(256 168) rotate(90) scale(190)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3b82f6" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#3b82f6" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <circle cx="256" cy="168" r="190" fill="url(#glow)"/>
+
+  <path d="M256 104 400 184 256 264 112 184Z" fill="#ffffff"/>
+  <path d="M112 262 256 342 400 262" fill="none" stroke="url(#middle)" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M112 330 256 410 400 330" fill="none" stroke="url(#bottom)" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <circle cx="400" cy="184" r="22" fill="#22d3ee" stroke="#0b1220" stroke-width="8"/>
+  <circle cx="112" cy="184" r="14" fill="#93c5fd" stroke="#0b1220" stroke-width="6"/>
+</svg>

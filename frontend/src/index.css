@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-500: #2563eb;
+  --color-brand-600: #1d4ed8;
+  --color-brand-700: #1e40af;
+  --color-logo-accent: #1d4ed8;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased;
+    font-family: var(--font-sans);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: #cbd5e1;
+    border-radius: 9999px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .surface {
+    @apply rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)];
+  }
+
+  .table-header {
+    @apply bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500;
+  }
+
+  .table-cell {
+    @apply border-b border-slate-100 px-3 py-3 text-sm text-slate-700;
+  }
+
+  .prose-doc h1 {
+    @apply mb-3 mt-5 text-2xl font-semibold text-slate-900;
+  }
+  .prose-doc h2 {
+    @apply mb-2 mt-4 text-xl font-semibold text-slate-900;
+  }
+  .prose-doc h3 {
+    @apply mb-2 mt-3 text-base font-semibold text-slate-900;
+  }
+  .prose-doc p {
+    @apply mb-3 text-sm leading-6 text-slate-700;
+  }
+  .prose-doc ul {
+    @apply mb-3 list-disc space-y-1 pl-5 text-sm text-slate-700;
+  }
+  .prose-doc ol {
+    @apply mb-3 list-decimal space-y-1 pl-5 text-sm text-slate-700;
+  }
+  .prose-doc code {
+    @apply rounded bg-slate-100 px-1 py-0.5 font-mono text-xs text-slate-800;
+  }
+  .prose-doc pre {
+    @apply mb-3 overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100;
+  }
+  .prose-doc a {
+    @apply text-brand-600 underline;
+  }
+  .prose-doc blockquote {
+    @apply mb-3 border-l-4 border-slate-200 pl-3 text-sm italic text-slate-600;
+  }
+}

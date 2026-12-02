@@ -1,0 +1,43 @@
+name: infravault-dev
+
+# Development dependencies only: PostgreSQL and Redis.
+# The application runs on the host during development (npm run dev).
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: infravault-postgres-dev
+    restart: unless-stopped
+    # Local development credentials only — deliberately not read from .env so
+    # that the development stack can never pick up production secrets.
+    environment:
+      POSTGRES_DB: infravault
+      POSTGRES_USER: infravault
+      POSTGRES_PASSWORD: infravault-dev-password
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - infravault_dev_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U infravault -d infravault"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: infravault-redis-dev
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - infravault_dev_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  infravault_dev_pgdata:
+  infravault_dev_redisdata:

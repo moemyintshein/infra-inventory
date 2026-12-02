@@ -1,0 +1,1956 @@
+// Infra Inventory System database schema
+// PostgreSQL + Prisma. UUIDv7 primary keys, UTC timestamps, soft deletion.
+// Conventions:
+//  - snake_case table/column names via @@map/@map
+//  - Assets are the single inventory hub; specialised records (VMs, hypervisors,
+//    storage systems, network devices) attach to an Asset through a 1:1 detail table.
+//  - Soft-deleted tables expose deletedAt and use partial unique indexes
+//    (created in the migration SQL) so identifiers can be reused after deletion.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum AssetCategory {
+  physical_server
+  virtual_machine
+  hypervisor
+  vcenter
+  datacenter
+  cluster
+  datastore
+  storage_system
+  storage_pool
+  storage_volume
+  network_switch
+  firewall
+  load_balancer
+  router
+  backup_appliance
+  kubernetes_cluster
+  kubernetes_node
+  kubernetes_workload
+  other
+
+  @@map("asset_category")
+}
+
+enum AssetStatus {
+  active
+  inactive
+  maintenance
+  provisioning
+  retired
+  archived
+  unknown
+
+  @@map("asset_status")
+}
+
+enum AssetSource {
+  manual
+  ansible
+  vmware
+  storage_api
+  network_api
+  kubernetes
+  import
+  other
+
+  @@map("asset_source")
+}
+
+enum HealthStatus {
+  unknown
+  healthy
+  warning
+  critical
+
+  @@map("health_status")
+}
+
+enum Criticality {
+  low
+  medium
+  high
+  critical
+
+  @@map("criticality")
+}
+
+enum ApplicationStatus {
+  active
+  inactive
+  maintenance
+  retired
+  decommissioned
+
+  @@map("application_status")
+}
+
+enum RelationshipType {
+  runs_on
+  hosted_by
+  depends_on
+  connected_to
+  uses_storage_from
+  communicates_with
+  owned_by
+  managed_by
+  backup_of
+
+  @@map("relationship_type")
+}
+
+enum JobStatus {
+  pending
+  running
+  completed
+  partially_completed
+  failed
+  cancelled
+
+  @@map("job_status")
+}
+
+enum JobMode {
+  full
+  incremental
+  dry_run
+
+  @@map("job_mode")
+}
+
+enum DiscoveryAction {
+  created
+  updated
+  skipped
+  unchanged
+  stale
+  error
+
+  @@map("discovery_action")
+}
+
+enum IntegrationType {
+  ansible
+  vmware
+  storage_powerstore
+  storage_unity
+  storage_powerprotect
+  network
+  kubernetes
+  device_import
+
+  @@map("integration_type")
+}
+
+enum StorageAdapter {
+  powerstore
+  unity
+  powerprotect
+  generic_san
+  nas
+  other
+
+  @@map("storage_adapter")
+}
+
+enum ConnectionState {
+  connected
+  disconnected
+  not_responding
+  unknown
+
+  @@map("connection_state")
+}
+
+enum PowerState {
+  powered_on
+  powered_off
+  suspended
+  unknown
+
+  @@map("power_state")
+}
+
+enum DeviceRole {
+  switch
+  router
+  firewall
+  load_balancer
+  other
+
+  @@map("device_role")
+}
+
+enum InterfaceType {
+  ethernet
+  fibre_channel
+  vlan
+  loopback
+  bond
+  bridge
+  virtual
+  other
+
+  @@map("interface_type")
+}
+
+enum InterfaceStatus {
+  up
+  down
+  disabled
+  unknown
+
+  @@map("interface_status")
+}
+
+enum IpAssignmentStatus {
+  available
+  reserved
+  assigned
+  dhcp
+  unknown
+
+  @@map("ip_assignment_status")
+}
+
+enum ServiceStartupType {
+  automatic
+  automatic_delayed
+  manual
+  disabled
+  unknown
+
+  @@map("service_startup_type")
+}
+
+enum RunningStatus {
+  running
+  stopped
+  failed
+  unknown
+
+  @@map("running_status")
+}
+
+enum PortProtocol {
+  tcp
+  udp
+
+  @@map("port_protocol")
+}
+
+enum ListeningStatus {
+  listening
+  not_listening
+  unknown
+
+  @@map("listening_status")
+}
+
+enum MaintenanceType {
+  preventive
+  corrective
+  emergency
+  inspection
+  upgrade
+  other
+
+  @@map("maintenance_type")
+}
+
+enum MaintenanceResult {
+  success
+  partial
+  failed
+  pending
+
+  @@map("maintenance_result")
+}
+
+enum DocumentCategory {
+  server_configuration
+  application_configuration
+  storage_configuration
+  network_configuration
+  troubleshooting
+  sop
+  backup_procedure
+  recovery_procedure
+  maintenance_procedure
+  other
+
+  @@map("document_category")
+}
+
+enum NotificationLevel {
+  info
+  success
+  warning
+  error
+
+  @@map("notification_level")
+}
+
+enum ImportType {
+  server
+  storage
+  network
+  application
+  ip
+
+  @@map("import_type")
+}
+
+enum ImportStatus {
+  pending
+  validated
+  completed
+  failed
+
+  @@map("import_status")
+}
+
+// ---------------------------------------------------------------------------
+// Identity and access
+// ---------------------------------------------------------------------------
+
+enum AuthSource {
+  local
+  ad
+}
+
+model User {
+  id                 String     @id @default(uuid(7)) @db.Uuid
+  email              String     @unique @db.VarChar(255)
+  passwordHash       String?    @map("password_hash")
+  authSource         AuthSource @default(local) @map("auth_source")
+  directoryId        String?    @unique @map("directory_id") @db.VarChar(255)
+  directoryDn        String?    @map("directory_dn") @db.VarChar(500)
+  firstName          String     @map("first_name") @db.VarChar(100)
+  lastName           String     @map("last_name") @db.VarChar(100)
+  isActive           Boolean    @default(true) @map("is_active")
+  mustChangePassword Boolean    @default(false) @map("must_change_password")
+  tokenVersion       Int        @default(0) @map("token_version")
+  lastLoginAt        DateTime?  @map("last_login_at")
+  failedLoginCount   Int        @default(0) @map("failed_login_count")
+  lockedUntil        DateTime?  @map("locked_until")
+  otpSecret          String?    @map("otp_secret")
+  otpEnabled         Boolean    @default(false) @map("otp_enabled")
+  otpEnrolledAt      DateTime?  @map("otp_enrolled_at")
+  otpLastUsedStep    Int?       @map("otp_last_used_step")
+  recoveryCodes      Json?      @map("recovery_codes")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
+  deletedAt          DateTime?  @map("deleted_at")
+
+  roles                UserRole[]
+  refreshTokens        RefreshToken[]
+  authChallenges       AuthChallenge[]
+  auditLogs            AuditLog[]
+  documentsOwned       Document[]             @relation("DocumentOwner")
+  documentVersions     DocumentVersion[]
+  documentAttachments  DocumentAttachment[]
+  maintenanceRecords   MaintenanceRecord[]    @relation("MaintenanceCreatedBy")
+  notifications        Notification[]
+  importJobs           ImportJob[]
+  discoveryJobs        DiscoveryJob[]
+  discoverySchedules   DiscoverySchedule[]
+  credentials          CredentialReference[]
+  integrations         Integration[]
+  assetsCreated        Asset[]                @relation("AssetCreatedBy")
+  assetsUpdated        Asset[]                @relation("AssetUpdatedBy")
+  relationshipsCreated AssetRelationship[]    @relation("RelationshipCreatedBy")
+
+  @@index([deletedAt])
+  @@index([authSource])
+  @@map("users")
+}
+
+model AuthChallenge {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  tokenHash   String    @unique @map("token_hash") @db.VarChar(128)
+  purpose     String    @db.VarChar(30)
+  expiresAt   DateTime  @map("expires_at")
+  attempts    Int       @default(0)
+  usedAt      DateTime? @map("used_at")
+  createdByIp String?   @map("created_by_ip") @db.VarChar(64)
+  userAgent   String?   @map("user_agent") @db.VarChar(500)
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_challenges")
+}
+
+model DirectoryConfig {
+  id                    String   @id @default("default") @db.VarChar(30)
+  enabled               Boolean  @default(false)
+  url                   String   @db.VarChar(500)
+  baseDn                String   @map("base_dn") @db.VarChar(500)
+  bindDn                String   @map("bind_dn") @db.VarChar(500)
+  encryptedBindPassword String?  @map("encrypted_bind_password") @db.Text
+  userFilter            String   @default("(&(objectClass=user)(sAMAccountName={{login}}))") @map("user_filter") @db.VarChar(1000)
+  startTls              Boolean  @default(false) @map("start_tls")
+  tlsRejectUnauthorized Boolean  @default(true) @map("tls_reject_unauthorized")
+  caCertificate         String?  @map("ca_certificate") @db.Text
+  jitProvision          Boolean  @default(true) @map("jit_provision")
+  defaultRoleId         String?  @map("default_role_id") @db.Uuid
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  defaultRole   Role?                        @relation(fields: [defaultRoleId], references: [id], onDelete: SetNull)
+  groupMappings DirectoryGroupRoleMapping[]
+
+  @@map("directory_config")
+}
+
+model DirectoryGroupRoleMapping {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  configId  String   @default("default") @map("config_id") @db.VarChar(30)
+  groupDn   String   @unique @map("group_dn") @db.VarChar(500)
+  roleId    String   @map("role_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  config DirectoryConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+  role   Role            @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@index([roleId])
+  @@index([configId])
+  @@map("directory_group_role_mappings")
+}
+
+model Role {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  name        String   @unique @db.VarChar(100)
+  slug        String   @unique @db.VarChar(100)
+  description String?  @db.VarChar(500)
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  users                   UserRole[]
+  permissions             RolePermission[]
+  directoryDefaults       DirectoryConfig[]
+  directoryGroupMappings  DirectoryGroupRoleMapping[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  key         String   @unique @db.VarChar(100)
+  module      String   @db.VarChar(50)
+  action      String   @db.VarChar(50)
+  description String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  roles RolePermission[]
+
+  @@index([module])
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  roleId       String   @map("role_id") @db.Uuid
+  permissionId String   @map("permission_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  roleId     String   @map("role_id") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash") @db.VarChar(128)
+  familyId     String    @map("family_id") @db.Uuid
+  expiresAt    DateTime  @map("expires_at")
+  revokedAt    DateTime? @map("revoked_at")
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  createdByIp  String?   @map("created_by_ip") @db.VarChar(64)
+  userAgent    String?   @map("user_agent") @db.VarChar(500)
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model LoginAttempt {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  email         String   @db.VarChar(255)
+  ipAddress     String?  @map("ip_address") @db.VarChar(64)
+  userAgent     String?  @map("user_agent") @db.VarChar(500)
+  success       Boolean
+  failureReason String?  @map("failure_reason") @db.VarChar(100)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([email, createdAt])
+  @@index([ipAddress, createdAt])
+  @@map("login_attempts")
+}
+
+model SystemSetting {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  key         String   @unique @db.VarChar(100)
+  value       Json
+  description String?  @db.VarChar(500)
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("system_settings")
+}
+
+// ---------------------------------------------------------------------------
+// Reference data
+// ---------------------------------------------------------------------------
+
+model AssetType {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  name        String        @unique @db.VarChar(100)
+  slug        String        @unique @db.VarChar(100)
+  category    AssetCategory
+  description String?       @db.VarChar(500)
+  icon        String?       @db.VarChar(50)
+  isSystem    Boolean       @default(false) @map("is_system")
+  sortOrder   Int           @default(0) @map("sort_order")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  assets Asset[]
+
+  @@map("asset_types")
+}
+
+model Environment {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  name        String   @unique @db.VarChar(100)
+  slug        String   @unique @db.VarChar(100)
+  description String?  @db.VarChar(500)
+  color       String   @default("#64748b") @db.VarChar(20)
+  isSystem    Boolean  @default(false) @map("is_system")
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  assets             Asset[]
+  applications       Application[]
+  applicationServers ApplicationServer[]
+  subnets            Subnet[]
+  ipAddresses        IPAddress[]
+  vlans              VLAN[]
+  webServices        WebService[]
+  documents          Document[]
+  storageSystems     StorageSystem[]
+  networkDevices     NetworkDevice[]
+
+  @@map("environments")
+}
+
+model Location {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String   @db.VarChar(150)
+  code      String   @unique @db.VarChar(50)
+  siteType  String?  @map("site_type") @db.VarChar(50)
+  address   String?  @db.VarChar(255)
+  city      String?  @db.VarChar(100)
+  country   String?  @db.VarChar(100)
+  notes     String?  @db.VarChar(1000)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  racks          Rack[]
+  assets         Asset[]
+  storageSystems StorageSystem[]
+  networkDevices NetworkDevice[]
+
+  @@map("locations")
+}
+
+model Rack {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  locationId  String   @map("location_id") @db.Uuid
+  name        String   @db.VarChar(100)
+  row         String?  @db.VarChar(50)
+  position    String?  @db.VarChar(50)
+  totalUnits  Int?     @map("total_units")
+  description String?  @db.VarChar(500)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  assets   Asset[]
+
+  @@unique([locationId, name])
+  @@map("racks")
+}
+
+model OperatingSystem {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  name      String    @db.VarChar(100)
+  version   String    @db.VarChar(100)
+  family    String    @default("linux") @db.VarChar(50)
+  vendor    String?   @db.VarChar(100)
+  eolDate   DateTime? @map("eol_date")
+  isSystem  Boolean   @default(false) @map("is_system")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  assets Asset[]
+
+  @@unique([name, version])
+  @@map("operating_systems")
+}
+
+// ---------------------------------------------------------------------------
+// Assets
+// ---------------------------------------------------------------------------
+
+model Asset {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  assetTag          String?     @map("asset_tag") @db.VarChar(100)
+  hostname          String      @db.VarChar(253)
+  displayName       String?     @map("display_name") @db.VarChar(200)
+  assetTypeId       String      @map("asset_type_id") @db.Uuid
+  manufacturer      String?     @db.VarChar(150)
+  model             String?     @db.VarChar(150)
+  serialNumber      String?     @map("serial_number") @db.VarChar(150)
+  managementIp      String?     @map("management_ip") @db.VarChar(64)
+  primaryIp         String?     @map("primary_ip") @db.VarChar(64)
+  operatingSystemId String?     @map("operating_system_id") @db.Uuid
+  osVersion         String?     @map("os_version") @db.VarChar(150)
+  cpuModel          String?     @map("cpu_model") @db.VarChar(200)
+  cpuCores          Int?        @map("cpu_cores")
+  memoryMb          Int?        @map("memory_mb")
+  diskBytes         BigInt?     @map("disk_bytes")
+  environmentId     String?     @map("environment_id") @db.Uuid
+  locationId        String?     @map("location_id") @db.Uuid
+  datacenter        String?     @db.VarChar(150)
+  rackId            String?     @map("rack_id") @db.Uuid
+  rackUnit          String?     @map("rack_unit") @db.VarChar(50)
+  ownerName         String?     @map("owner_name") @db.VarChar(150)
+  ownerEmail        String?     @map("owner_email") @db.VarChar(255)
+  ownerPhone        String?     @map("owner_phone") @db.VarChar(50)
+  businessApplication String?   @map("business_application") @db.VarChar(200)
+  assetCode         String?     @map("asset_code") @db.VarChar(100)
+  assetCategory     String?     @map("asset_category") @db.VarChar(100)
+  description       String?     @db.VarChar(4000)
+  status            AssetStatus @default(active)
+  source            AssetSource @default(manual)
+  sourceRef         String?     @map("source_ref") @db.VarChar(255)
+  discoveryIntegrationId String? @map("discovery_integration_id") @db.Uuid
+  lastDiscoveredAt  DateTime?   @map("last_discovered_at")
+  staleAt           DateTime?   @map("stale_at")
+  archivedAt        DateTime?   @map("archived_at")
+  createdById       String?     @map("created_by_id") @db.Uuid
+  updatedById       String?     @map("updated_by_id") @db.Uuid
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+  deletedAt         DateTime?   @map("deleted_at")
+
+  assetType         AssetType         @relation(fields: [assetTypeId], references: [id], onDelete: Restrict)
+  environment       Environment?      @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+  location          Location?         @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  rack              Rack?             @relation(fields: [rackId], references: [id], onDelete: SetNull)
+  operatingSystem   OperatingSystem?  @relation(fields: [operatingSystemId], references: [id], onDelete: SetNull)
+  discoveryIntegration Integration? @relation(fields: [discoveryIntegrationId], references: [id], onDelete: SetNull)
+  createdBy         User?             @relation("AssetCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy         User?             @relation("AssetUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  serverDetail      ServerDetail?
+  hypervisor        Hypervisor?
+  virtualMachine    VirtualMachine?
+  storageSystem     StorageSystem?
+  networkDevice     NetworkDevice?
+  datastore         Datastore?
+  virtualizationManager VirtualizationManager?
+  kubernetesCluster KubernetesCluster?
+  kubernetesNode    KubernetesNode?
+  kubernetesWorkload KubernetesWorkload?
+  datacenters       Datacenter[]
+  clusters          Cluster[]
+  storagePools      StoragePool[]
+  storageVolumes    StorageVolume[]
+
+  interfaces        NetworkInterface[]
+  ipAddresses       IPAddress[]
+  applicationServers ApplicationServer[]
+  assetServices     AssetService[]
+  ports             Port[]
+  webServices       WebService[]
+  relationshipsOut  AssetRelationship[] @relation("RelationshipSource")
+  relationshipsIn   AssetRelationship[] @relation("RelationshipTarget")
+  documents         Document[]
+  maintenanceRecords MaintenanceRecord[]
+  discoveryResults  DiscoveryResult[]
+
+  @@index([hostname])
+  @@index([assetTag])
+  @@index([assetCode])
+  @@index([assetCategory])
+  @@index([serialNumber])
+  @@index([primaryIp])
+  @@index([managementIp])
+  @@index([status])
+  @@index([environmentId])
+  @@index([assetTypeId])
+  @@index([locationId])
+  @@index([lastDiscoveredAt])
+  @@index([staleAt])
+  @@index([discoveryIntegrationId])
+  @@index([deletedAt])
+  @@index([updatedAt])
+  @@map("assets")
+}
+
+model ServerDetail {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  assetId        String   @unique @map("asset_id") @db.Uuid
+  formFactor     String?  @map("form_factor") @db.VarChar(100)
+  cpuSockets     Int?     @map("cpu_sockets")
+  cpuCores       Int?     @map("cpu_cores")
+  cpuThreads     Int?     @map("cpu_threads")
+  memoryMb       Int?     @map("memory_mb")
+  diskBytes      BigInt?  @map("disk_bytes")
+  raidController String?  @map("raid_controller") @db.VarChar(200)
+  biosVersion    String?  @map("bios_version") @db.VarChar(100)
+  iloType        String?  @map("ilo_type") @db.VarChar(50)
+  iloIp          String?  @map("ilo_ip") @db.VarChar(64)
+  powerState     String?  @map("power_state") @db.VarChar(50)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@map("server_details")
+}
+
+// ---------------------------------------------------------------------------
+// VMware virtualisation
+// ---------------------------------------------------------------------------
+
+model VirtualizationManager {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  assetId          String?         @unique @map("asset_id") @db.Uuid
+  name             String          @db.VarChar(150)
+  endpoint         String          @db.VarChar(500)
+  version          String?         @db.VarChar(100)
+  managementIp     String?         @map("management_ip") @db.VarChar(64)
+  connectionStatus ConnectionState @default(unknown) @map("connection_status")
+  lastSyncAt       DateTime?       @map("last_sync_at")
+  lastTestedAt     DateTime?       @map("last_tested_at")
+  integrationId    String?         @unique @map("integration_id") @db.Uuid
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+  deletedAt        DateTime?       @map("deleted_at")
+
+  integration  Integration? @relation(fields: [integrationId], references: [id], onDelete: SetNull)
+  asset        Asset?       @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  datacenters  Datacenter[]
+  hypervisors  Hypervisor[]
+  virtualMachines VirtualMachine[]
+  datastores   Datastore[]
+
+  @@map("virtualization_managers")
+}
+
+model Datacenter {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  assetId   String?  @unique @map("asset_id") @db.Uuid
+  managerId String   @map("manager_id") @db.Uuid
+  name      String   @db.VarChar(200)
+  moRefId   String?  @map("mo_ref_id") @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  manager VirtualizationManager @relation(fields: [managerId], references: [id], onDelete: Cascade)
+  asset   Asset?                @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  clusters Cluster[]
+
+  @@unique([managerId, moRefId])
+  @@index([managerId])
+  @@map("datacenters")
+}
+
+model Cluster {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  assetId      String?  @unique @map("asset_id") @db.Uuid
+  datacenterId String   @map("datacenter_id") @db.Uuid
+  name         String   @db.VarChar(200)
+  moRefId      String?  @map("mo_ref_id") @db.VarChar(100)
+  haEnabled    Boolean  @default(false) @map("ha_enabled")
+  drsEnabled   Boolean  @default(false) @map("drs_enabled")
+  cpuCores     Int?     @map("cpu_cores")
+  memoryMb     Int?     @map("memory_mb")
+  hostCount    Int      @default(0) @map("host_count")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  datacenter     Datacenter      @relation(fields: [datacenterId], references: [id], onDelete: Cascade)
+  asset          Asset?          @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  hypervisors    Hypervisor[]
+  virtualMachines VirtualMachine[]
+  datastores     Datastore[]
+
+  @@unique([datacenterId, moRefId])
+  @@index([datacenterId])
+  @@map("clusters")
+}
+
+model Hypervisor {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  assetId          String          @unique @map("asset_id") @db.Uuid
+  managerId        String?         @map("manager_id") @db.Uuid
+  clusterId        String?         @map("cluster_id") @db.Uuid
+  version          String?         @db.VarChar(100)
+  buildNumber      String?         @map("build_number") @db.VarChar(50)
+  connectionState  ConnectionState @default(unknown) @map("connection_state")
+  cpuModel         String?         @map("cpu_model") @db.VarChar(200)
+  cpuCores         Int?            @map("cpu_cores")
+  memoryMb         Int?            @map("memory_mb")
+  vmCount          Int             @default(0) @map("vm_count")
+  moRefId          String?         @map("mo_ref_id") @db.VarChar(100)
+  lastSyncAt       DateTime?       @map("last_sync_at")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+
+  asset           Asset                  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  manager         VirtualizationManager? @relation(fields: [managerId], references: [id], onDelete: SetNull)
+  cluster         Cluster?               @relation(fields: [clusterId], references: [id], onDelete: SetNull)
+  virtualMachines VirtualMachine[]
+
+  @@unique([managerId, moRefId])
+  @@index([clusterId])
+  @@map("hypervisors")
+}
+
+model VirtualMachine {
+  id                  String      @id @default(uuid(7)) @db.Uuid
+  assetId             String      @unique @map("asset_id") @db.Uuid
+  hypervisorId        String?     @map("hypervisor_id") @db.Uuid
+  clusterId           String?     @map("cluster_id") @db.Uuid
+  managerId           String?     @map("manager_id") @db.Uuid
+  guestOs             String?     @map("guest_os") @db.VarChar(200)
+  guestOsVersion      String?     @map("guest_os_version") @db.VarChar(100)
+  powerState          PowerState  @default(unknown) @map("power_state")
+  vcpu                Int?
+  memoryMb            Int?        @map("memory_mb")
+  provisionedDiskBytes BigInt?    @map("provisioned_disk_bytes")
+  usedDiskBytes       BigInt?     @map("used_disk_bytes")
+  biosUuid            String?     @unique @map("bios_uuid") @db.VarChar(100)
+  instanceUuid        String?     @unique @map("instance_uuid") @db.VarChar(100)
+  moRefId             String?     @map("mo_ref_id") @db.VarChar(100)
+  toolsStatus         String?     @map("tools_status") @db.VarChar(50)
+  lastSyncAt          DateTime?   @map("last_sync_at")
+  createdAt           DateTime    @default(now()) @map("created_at")
+  updatedAt           DateTime    @updatedAt @map("updated_at")
+
+  asset      Asset                  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  hypervisor Hypervisor?            @relation(fields: [hypervisorId], references: [id], onDelete: SetNull)
+  cluster    Cluster?               @relation(fields: [clusterId], references: [id], onDelete: SetNull)
+  manager    VirtualizationManager? @relation(fields: [managerId], references: [id], onDelete: SetNull)
+  datastores VMDataStore[]
+
+  @@index([hypervisorId])
+  @@index([clusterId])
+  @@map("virtual_machines")
+}
+
+model Datastore {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  assetId       String?   @unique @map("asset_id") @db.Uuid
+  managerId     String?   @map("manager_id") @db.Uuid
+  clusterId     String?   @map("cluster_id") @db.Uuid
+  name          String    @db.VarChar(200)
+  type          String?   @db.VarChar(50)
+  accessType    String?   @map("access_type") @db.VarChar(50)
+  capacityBytes BigInt    @default(0) @map("capacity_bytes")
+  usedBytes     BigInt    @default(0) @map("used_bytes")
+  freeBytes     BigInt    @default(0) @map("free_bytes")
+  usagePercent  Float     @default(0) @map("usage_percent")
+  moRefId       String?   @map("mo_ref_id") @db.VarChar(100)
+  lastSyncAt    DateTime? @map("last_sync_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  asset    Asset?                 @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  manager  VirtualizationManager? @relation(fields: [managerId], references: [id], onDelete: SetNull)
+  cluster  Cluster?               @relation(fields: [clusterId], references: [id], onDelete: SetNull)
+  vms      VMDataStore[]
+
+  @@unique([managerId, moRefId])
+  @@index([clusterId])
+  @@map("datastores")
+}
+
+model VMDataStore {
+  id              String  @id @default(uuid(7)) @db.Uuid
+  virtualMachineId String @map("virtual_machine_id") @db.Uuid
+  datastoreId     String  @map("datastore_id") @db.Uuid
+  path            String? @db.VarChar(500)
+
+  virtualMachine VirtualMachine @relation(fields: [virtualMachineId], references: [id], onDelete: Cascade)
+  datastore      Datastore      @relation(fields: [datastoreId], references: [id], onDelete: Cascade)
+
+  @@unique([virtualMachineId, datastoreId])
+  @@index([datastoreId])
+  @@map("vm_datastores")
+}
+
+// ---------------------------------------------------------------------------
+// Kubernetes / container orchestration
+// ---------------------------------------------------------------------------
+
+/// One record per cluster integration. Cluster, node and workload rows are
+/// asset-backed; the remaining Kubernetes objects are module-only because they
+/// are too high-churn for the CMDB asset register.
+model KubernetesCluster {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  assetId          String?         @unique @map("asset_id") @db.Uuid
+  name             String          @db.VarChar(200)
+  endpoint         String          @db.VarChar(500)
+  version          String?         @db.VarChar(100)
+  connectionStatus ConnectionState @default(unknown) @map("connection_status")
+  nodeCount        Int             @default(0) @map("node_count")
+  namespaceCount   Int             @default(0) @map("namespace_count")
+  workloadCount    Int             @default(0) @map("workload_count")
+  podCount         Int             @default(0) @map("pod_count")
+  serviceCount     Int             @default(0) @map("service_count")
+  ingressCount     Int             @default(0) @map("ingress_count")
+  pvCount          Int             @default(0) @map("pv_count")
+  lastSyncAt       DateTime?       @map("last_sync_at")
+  lastTestedAt     DateTime?       @map("last_tested_at")
+  integrationId    String?         @unique @map("integration_id") @db.Uuid
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+  deletedAt        DateTime?       @map("deleted_at")
+
+  integration Integration? @relation(fields: [integrationId], references: [id], onDelete: SetNull)
+  asset       Asset?       @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  namespaces KubernetesNamespace[]
+  nodes      KubernetesNode[]
+  workloads  KubernetesWorkload[]
+  pods       KubernetesPod[]
+  services   KubernetesService[]
+  ingresses  KubernetesIngress[]
+  persistentVolumes KubernetesPersistentVolume[]
+  persistentVolumeClaims KubernetesPersistentVolumeClaim[]
+
+  @@index([integrationId])
+  @@map("kubernetes_clusters")
+}
+
+model KubernetesNamespace {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  clusterId     String   @map("cluster_id") @db.Uuid
+  name          String   @db.VarChar(253)
+  status        String   @default("Active") @db.VarChar(50)
+  labels        Json?
+  workloadCount Int      @default(0) @map("workload_count")
+  podCount      Int      @default(0) @map("pod_count")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  cluster KubernetesCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+
+  @@unique([clusterId, name])
+  @@index([clusterId])
+  @@map("kubernetes_namespaces")
+}
+
+model KubernetesNode {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  clusterId         String   @map("cluster_id") @db.Uuid
+  assetId           String?  @unique @map("asset_id") @db.Uuid
+  name              String   @db.VarChar(253)
+  status            String   @default("Unknown") @db.VarChar(50)
+  roles             Json?
+  version           String?  @db.VarChar(100)
+  osImage           String?  @map("os_image") @db.VarChar(200)
+  containerRuntime  String?  @map("container_runtime") @db.VarChar(150)
+  internalIp        String?  @map("internal_ip") @db.VarChar(64)
+  externalIp        String?  @map("external_ip") @db.VarChar(64)
+  cpuCapacityCores  Int?     @map("cpu_capacity_cores")
+  memoryCapacityMb  Int?     @map("memory_capacity_mb")
+  podCapacity       Int?     @map("pod_capacity")
+  podCount          Int      @default(0) @map("pod_count")
+  lastSyncAt        DateTime? @map("last_sync_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  cluster KubernetesCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  asset   Asset?            @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  pods    KubernetesPod[]
+
+  @@unique([clusterId, name])
+  @@index([clusterId])
+  @@index([assetId])
+  @@map("kubernetes_nodes")
+}
+
+model KubernetesWorkload {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  clusterId       String   @map("cluster_id") @db.Uuid
+  assetId         String?  @unique @map("asset_id") @db.Uuid
+  kind            String   @db.VarChar(50)
+  namespace       String   @db.VarChar(253)
+  name            String   @db.VarChar(253)
+  status          String   @default("unknown") @db.VarChar(50)
+  replicasDesired Int?     @map("replicas_desired")
+  replicasReady   Int?     @map("replicas_ready")
+  replicasAvailable Int?   @map("replicas_available")
+  images          Json?
+  labels          Json?
+  lastSyncAt      DateTime? @map("last_sync_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  cluster KubernetesCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  asset   Asset?            @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  pods    KubernetesPod[]
+
+  @@unique([clusterId, kind, namespace, name])
+  @@index([clusterId])
+  @@index([namespace])
+  @@index([assetId])
+  @@map("kubernetes_workloads")
+}
+
+model KubernetesPod {
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  clusterId             String    @map("cluster_id") @db.Uuid
+  nodeId                String?   @map("node_id") @db.Uuid
+  workloadId            String?   @map("workload_id") @db.Uuid
+  namespace             String    @db.VarChar(253)
+  name                  String    @db.VarChar(253)
+  phase                 String    @default("Unknown") @db.VarChar(50)
+  qosClass              String?   @map("qos_class") @db.VarChar(50)
+  podIp                 String?   @map("pod_ip") @db.VarChar(64)
+  hostIp                String?   @map("host_ip") @db.VarChar(64)
+  restartCount          Int       @default(0) @map("restart_count")
+  containerCount        Int       @default(0) @map("container_count")
+  images                Json?
+  cpuRequestMillicores  Int?      @map("cpu_request_millicores")
+  memoryRequestMb       Int?      @map("memory_request_mb")
+  cpuLimitMillicores    Int?      @map("cpu_limit_millicores")
+  memoryLimitMb         Int?      @map("memory_limit_mb")
+  startedAt             DateTime? @map("started_at")
+  lastSyncAt            DateTime? @map("last_sync_at")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  cluster  KubernetesCluster   @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  node     KubernetesNode?     @relation(fields: [nodeId], references: [id], onDelete: SetNull)
+  workload KubernetesWorkload? @relation(fields: [workloadId], references: [id], onDelete: SetNull)
+
+  @@unique([clusterId, namespace, name])
+  @@index([clusterId])
+  @@index([namespace])
+  @@index([nodeId])
+  @@index([workloadId])
+  @@map("kubernetes_pods")
+}
+
+model KubernetesService {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  clusterId   String   @map("cluster_id") @db.Uuid
+  namespace   String   @db.VarChar(253)
+  name        String   @db.VarChar(253)
+  type        String   @default("ClusterIP") @db.VarChar(50)
+  clusterIp   String?  @map("cluster_ip") @db.VarChar(64)
+  externalIps Json?    @map("external_ips")
+  selector    Json?
+  ports       Json?
+  lastSyncAt  DateTime? @map("last_sync_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  cluster KubernetesCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+
+  @@unique([clusterId, namespace, name])
+  @@index([clusterId])
+  @@index([namespace])
+  @@map("kubernetes_services")
+}
+
+model KubernetesIngress {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  clusterId  String   @map("cluster_id") @db.Uuid
+  namespace  String   @db.VarChar(253)
+  name       String   @db.VarChar(253)
+  className  String?  @map("class_name") @db.VarChar(150)
+  hosts      Json?
+  tls        Json?
+  lastSyncAt DateTime? @map("last_sync_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  cluster KubernetesCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+
+  @@unique([clusterId, namespace, name])
+  @@index([clusterId])
+  @@index([namespace])
+  @@map("kubernetes_ingresses")
+}
+
+model KubernetesPersistentVolume {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  clusterId       String   @map("cluster_id") @db.Uuid
+  name            String   @db.VarChar(253)
+  capacityBytes   BigInt   @default(0) @map("capacity_bytes")
+  accessModes     Json?    @map("access_modes")
+  reclaimPolicy   String?  @map("reclaim_policy") @db.VarChar(50)
+  status          String   @default("Available") @db.VarChar(50)
+  storageClass    String?  @map("storage_class") @db.VarChar(150)
+  claimNamespace  String?  @map("claim_namespace") @db.VarChar(253)
+  claimName       String?  @map("claim_name") @db.VarChar(253)
+  lastSyncAt      DateTime? @map("last_sync_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  cluster KubernetesCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+
+  @@unique([clusterId, name])
+  @@index([clusterId])
+  @@map("kubernetes_persistent_volumes")
+}
+
+model KubernetesPersistentVolumeClaim {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  clusterId     String   @map("cluster_id") @db.Uuid
+  namespace     String   @db.VarChar(253)
+  name          String   @db.VarChar(253)
+  status        String   @default("Pending") @db.VarChar(50)
+  volumeName    String?  @map("volume_name") @db.VarChar(253)
+  capacityBytes BigInt   @default(0) @map("capacity_bytes")
+  accessModes   Json?    @map("access_modes")
+  storageClass  String?  @map("storage_class") @db.VarChar(150)
+  lastSyncAt    DateTime? @map("last_sync_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  cluster KubernetesCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+
+  @@unique([clusterId, namespace, name])
+  @@index([clusterId])
+  @@index([namespace])
+  @@map("kubernetes_persistent_volume_claims")
+}
+
+// ---------------------------------------------------------------------------
+// Storage
+// ---------------------------------------------------------------------------
+
+model StorageSystem {
+  id                 String         @id @default(uuid(7)) @db.Uuid
+  assetId            String?        @unique @map("asset_id") @db.Uuid
+  name               String         @db.VarChar(200)
+  vendor             String         @db.VarChar(100)
+  model              String?        @db.VarChar(150)
+  serialNumber       String?        @map("serial_number") @db.VarChar(150)
+  managementIp       String?        @map("management_ip") @db.VarChar(64)
+  firmwareVersion    String?        @map("firmware_version") @db.VarChar(100)
+  environmentId      String?        @map("environment_id") @db.Uuid
+  locationId         String?        @map("location_id") @db.Uuid
+  totalBytes         BigInt         @default(0) @map("total_bytes")
+  usedBytes          BigInt         @default(0) @map("used_bytes")
+  freeBytes          BigInt         @default(0) @map("free_bytes")
+  usagePercent       Float          @default(0) @map("usage_percent")
+  physicalTotalBytes BigInt?        @map("physical_total_bytes")
+  physicalUsedBytes  BigInt?        @map("physical_used_bytes")
+  healthStatus       HealthStatus   @default(unknown) @map("health_status")
+  adapter            StorageAdapter @default(other)
+  integrationId      String?        @map("integration_id") @db.Uuid
+  lastSyncAt         DateTime?      @map("last_sync_at")
+  description        String?        @db.VarChar(2000)
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+  deletedAt          DateTime?      @map("deleted_at")
+
+  asset       Asset?            @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  environment Environment?      @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+  location    Location?         @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  integration Integration?      @relation(fields: [integrationId], references: [id], onDelete: SetNull)
+  pools       StoragePool[]
+  volumes     StorageVolume[]
+
+  @@index([vendor])
+  @@index([deletedAt])
+  @@map("storage_systems")
+}
+
+model StoragePool {
+  id              String       @id @default(uuid(7)) @db.Uuid
+  assetId         String?      @unique @map("asset_id") @db.Uuid
+  storageSystemId String       @map("storage_system_id") @db.Uuid
+  name            String       @db.VarChar(200)
+  externalId      String?      @map("external_id") @db.VarChar(200)
+  poolType        String?      @map("pool_type") @db.VarChar(100)
+  totalBytes      BigInt       @default(0) @map("total_bytes")
+  usedBytes       BigInt       @default(0) @map("used_bytes")
+  freeBytes       BigInt       @default(0) @map("free_bytes")
+  usagePercent    Float        @default(0) @map("usage_percent")
+  healthStatus    HealthStatus @default(unknown) @map("health_status")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  storageSystem StorageSystem  @relation(fields: [storageSystemId], references: [id], onDelete: Cascade)
+  asset         Asset?         @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  volumes       StorageVolume[]
+
+  @@unique([storageSystemId, name])
+  @@map("storage_pools")
+}
+
+model StorageVolume {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  assetId           String?  @unique @map("asset_id") @db.Uuid
+  storageSystemId   String   @map("storage_system_id") @db.Uuid
+  storagePoolId     String?  @map("storage_pool_id") @db.Uuid
+  name              String   @db.VarChar(200)
+  volumeId          String?  @map("volume_id") @db.VarChar(200)
+  externalId        String?  @map("external_id") @db.VarChar(200)
+  capacityBytes     BigInt   @default(0) @map("capacity_bytes")
+  usedBytes         BigInt   @default(0) @map("used_bytes")
+  lunId             String?  @map("lun_id") @db.VarChar(50)
+  provisioningType  String?  @map("provisioning_type") @db.VarChar(50)
+  hostMappingStatus String?  @map("host_mapping_status") @db.VarChar(50)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  storageSystem StorageSystem       @relation(fields: [storageSystemId], references: [id], onDelete: Cascade)
+  storagePool   StoragePool?        @relation(fields: [storagePoolId], references: [id], onDelete: SetNull)
+  asset         Asset?              @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  mappings      StorageHostMapping[]
+
+  @@unique([storageSystemId, name])
+  @@index([storagePoolId])
+  @@map("storage_volumes")
+}
+
+model StorageHostMapping {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  volumeId  String   @map("volume_id") @db.Uuid
+  hostName  String   @map("host_name") @db.VarChar(200)
+  hostId    String?  @map("host_id") @db.VarChar(100)
+  protocol  String?  @db.VarChar(50)
+  lunId     String?  @map("lun_id") @db.VarChar(50)
+  mappedAt  DateTime @default(now()) @map("mapped_at")
+
+  volume StorageVolume @relation(fields: [volumeId], references: [id], onDelete: Cascade)
+
+  @@unique([volumeId, hostName])
+  @@map("storage_host_mappings")
+}
+
+// ---------------------------------------------------------------------------
+// Network
+// ---------------------------------------------------------------------------
+
+model NetworkDevice {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  assetId        String?    @unique @map("asset_id") @db.Uuid
+  hostname       String?    @db.VarChar(253)
+  managementIp   String?    @map("management_ip") @db.VarChar(64)
+  vendor         String?    @db.VarChar(100)
+  model          String?    @db.VarChar(150)
+  serialNumber   String?    @map("serial_number") @db.VarChar(150)
+  firmware       String?    @db.VarChar(100)
+  deviceRole     DeviceRole @default(switch) @map("device_role")
+  portCount      Int?       @map("port_count")
+  osVersion      String?    @map("os_version") @db.VarChar(100)
+  environmentId  String?    @map("environment_id") @db.Uuid
+  locationId     String?    @map("location_id") @db.Uuid
+  description    String?    @db.VarChar(2000)
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+  deletedAt      DateTime?  @map("deleted_at")
+
+  asset       Asset?       @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  environment Environment? @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+  location    Location?    @relation(fields: [locationId], references: [id], onDelete: SetNull)
+
+  @@index([deletedAt])
+  @@map("network_devices")
+}
+
+model VLAN {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  vlanId        Int      @unique @map("vlan_id")
+  name          String   @db.VarChar(100)
+  description   String?  @db.VarChar(500)
+  environmentId String?  @map("environment_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  environment Environment?       @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+  subnets     Subnet[]
+  interfaces  NetworkInterface[]
+  ipAddresses IPAddress[]
+
+  @@map("vlans")
+}
+
+model Subnet {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  cidr           String   @unique @db.VarChar(64)
+  name           String   @db.VarChar(150)
+  gateway        String?  @db.VarChar(64)
+  vlanId         String?  @map("vlan_id") @db.Uuid
+  environmentId  String?  @map("environment_id") @db.Uuid
+  description    String?  @db.VarChar(500)
+  networkAddress String?  @map("network_address") @db.VarChar(64)
+  broadcast      String?  @db.VarChar(64)
+  prefixLength   Int?     @map("prefix_length")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  vlan        VLAN?        @relation(fields: [vlanId], references: [id], onDelete: SetNull)
+  environment Environment? @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+  ipAddresses IPAddress[]
+
+  @@index([vlanId])
+  @@map("subnets")
+}
+
+model NetworkInterface {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  assetId     String          @map("asset_id") @db.Uuid
+  name        String          @db.VarChar(100)
+  type        InterfaceType   @default(ethernet)
+  macAddress  String?         @map("mac_address") @db.VarChar(32)
+  ipAddress   String?         @map("ip_address") @db.VarChar(64)
+  vlanId      String?         @map("vlan_id") @db.Uuid
+  speedMbps   Int?            @map("speed_mbps")
+  status      InterfaceStatus @default(unknown)
+  isPhysical  Boolean         @default(true) @map("is_physical")
+  description String?         @db.VarChar(500)
+  discoveredAt DateTime?      @map("discovered_at")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  asset       Asset      @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  vlan        VLAN?      @relation(fields: [vlanId], references: [id], onDelete: SetNull)
+  ipAddresses IPAddress[]
+
+  @@unique([assetId, name])
+  @@index([macAddress])
+  @@map("network_interfaces")
+}
+
+model IPAddress {
+  id               String             @id @default(uuid(7)) @db.Uuid
+  address          String             @db.VarChar(64)
+  subnetId         String?            @map("subnet_id") @db.Uuid
+  gateway          String?            @db.VarChar(64)
+  vlanId           String?            @map("vlan_id") @db.Uuid
+  environmentId    String?            @map("environment_id") @db.Uuid
+  assetId          String?            @map("asset_id") @db.Uuid
+  interfaceId      String?            @map("interface_id") @db.Uuid
+  assignmentStatus IpAssignmentStatus @default(unknown) @map("assignment_status")
+  hostname         String?            @db.VarChar(253)
+  dnsName          String?            @map("dns_name") @db.VarChar(253)
+  notes            String?            @db.VarChar(500)
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  subnet      Subnet?          @relation(fields: [subnetId], references: [id], onDelete: SetNull)
+  vlan        VLAN?            @relation(fields: [vlanId], references: [id], onDelete: SetNull)
+  environment Environment?     @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+  asset       Asset?           @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  interface   NetworkInterface? @relation(fields: [interfaceId], references: [id], onDelete: SetNull)
+
+  @@unique([address, subnetId])
+  @@index([address])
+  @@index([assetId])
+  @@index([assignmentStatus])
+  @@map("ip_addresses")
+}
+
+// ---------------------------------------------------------------------------
+// Applications
+// ---------------------------------------------------------------------------
+
+model Application {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  name            String            @db.VarChar(200)
+  code            String            @unique @db.VarChar(50)
+  description     String?           @db.VarChar(4000)
+  category        String?           @db.VarChar(100)
+  environmentId   String?           @map("environment_id") @db.Uuid
+  businessOwner   String?           @map("business_owner") @db.VarChar(150)
+  technicalOwner  String?           @map("technical_owner") @db.VarChar(150)
+  ownerEmail      String?           @map("owner_email") @db.VarChar(255)
+  ownerPhone      String?           @map("owner_phone") @db.VarChar(50)
+  criticality     Criticality       @default(medium)
+  productionUrl   String?           @map("production_url") @db.VarChar(500)
+  uatUrl          String?           @map("uat_url") @db.VarChar(500)
+  sitUrl          String?           @map("sit_url") @db.VarChar(500)
+  status          ApplicationStatus @default(active)
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+  deletedAt       DateTime?         @map("deleted_at")
+
+  environment  Environment?          @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+  servers      ApplicationServer[]
+  urls         ApplicationURL[]
+  dependencies ApplicationDependency[] @relation("AppDependsOn")
+  dependents   ApplicationDependency[] @relation("AppDependents")
+  webServices  WebService[]
+
+  @@index([deletedAt])
+  @@index([name])
+  @@map("applications")
+}
+
+model ApplicationServer {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  applicationId String   @map("application_id") @db.Uuid
+  assetId       String   @map("asset_id") @db.Uuid
+  role          String   @default("primary") @db.VarChar(50)
+  environmentId String?  @map("environment_id") @db.Uuid
+  notes         String?  @db.VarChar(500)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  application Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  asset       Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  environment Environment? @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+
+  @@unique([applicationId, assetId, role])
+  @@index([assetId])
+  @@map("application_servers")
+}
+
+model ApplicationURL {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  applicationId String   @map("application_id") @db.Uuid
+  url           String   @db.VarChar(500)
+  label         String?  @db.VarChar(100)
+  type          String   @default("other") @db.VarChar(30)
+  isPrimary     Boolean  @default(false) @map("is_primary")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId])
+  @@map("application_urls")
+}
+
+model ApplicationDependency {
+  id                      String      @id @default(uuid(7)) @db.Uuid
+  applicationId           String      @map("application_id") @db.Uuid
+  dependsOnApplicationId  String      @map("depends_on_application_id") @db.Uuid
+  dependencyType          String      @default("depends_on") @map("dependency_type") @db.VarChar(50)
+  criticality             Criticality @default(medium)
+  verified                Boolean     @default(false)
+  notes                   String?     @db.VarChar(500)
+  createdAt               DateTime    @default(now()) @map("created_at")
+
+  application Application @relation("AppDependsOn", fields: [applicationId], references: [id], onDelete: Cascade)
+  dependsOn   Application @relation("AppDependents", fields: [dependsOnApplicationId], references: [id], onDelete: Cascade)
+
+  @@unique([applicationId, dependsOnApplicationId])
+  @@index([dependsOnApplicationId])
+  @@map("application_dependencies")
+}
+
+// ---------------------------------------------------------------------------
+// Services, ports and web endpoints
+// ---------------------------------------------------------------------------
+
+model Service {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  name        String   @db.VarChar(150)
+  displayName String?  @map("display_name") @db.VarChar(200)
+  serviceType String?  @map("service_type") @db.VarChar(100)
+  vendor      String?  @db.VarChar(100)
+  version     String?  @db.VarChar(100)
+  description String?  @db.VarChar(1000)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  assetServices AssetService[]
+
+  @@unique([name, version])
+  @@index([name])
+  @@map("services")
+}
+
+model AssetService {
+  id               String             @id @default(uuid(7)) @db.Uuid
+  assetId          String             @map("asset_id") @db.Uuid
+  serviceId        String             @map("service_id") @db.Uuid
+  startupType      ServiceStartupType @default(unknown) @map("startup_type")
+  runningStatus    RunningStatus      @default(unknown) @map("running_status")
+  processName      String?            @map("process_name") @db.VarChar(200)
+  version          String?            @db.VarChar(100)
+  source           AssetSource        @default(manual)
+  lastDiscoveredAt DateTime?          @map("last_discovered_at")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  asset   Asset   @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, serviceId])
+  @@index([serviceId])
+  @@map("asset_services")
+}
+
+model Port {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  assetId          String          @map("asset_id") @db.Uuid
+  portNumber       Int             @map("port_number")
+  protocol         PortProtocol    @default(tcp)
+  listeningStatus  ListeningStatus @default(unknown) @map("listening_status")
+  processName      String?         @map("process_name") @db.VarChar(200)
+  serviceName      String?         @map("service_name") @db.VarChar(150)
+  bindAddress      String          @default("0.0.0.0") @map("bind_address") @db.VarChar(100)
+  description      String?         @db.VarChar(500)
+  source           AssetSource     @default(manual)
+  isFirewallRule   Boolean         @default(false) @map("is_firewall_rule")
+  lastDiscoveredAt DateTime?       @map("last_discovered_at")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, portNumber, protocol, bindAddress])
+  @@index([portNumber])
+  @@index([serviceName])
+  @@map("ports")
+}
+
+model WebService {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  name          String   @db.VarChar(200)
+  applicationId String?  @map("application_id") @db.Uuid
+  assetId       String?  @map("asset_id") @db.Uuid
+  url           String   @db.VarChar(500)
+  protocol      String   @default("https") @db.VarChar(20)
+  port          Int?
+  path          String?  @db.VarChar(500)
+  authType      String?  @map("auth_type") @db.VarChar(100)
+  environmentId String?  @map("environment_id") @db.Uuid
+  status        String   @default("active") @db.VarChar(50)
+  description   String?  @db.VarChar(1000)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  application Application? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  asset       Asset?       @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  environment Environment? @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+
+  @@index([applicationId])
+  @@index([assetId])
+  @@map("web_services")
+}
+
+// ---------------------------------------------------------------------------
+// CMDB relationships
+// ---------------------------------------------------------------------------
+
+model AssetRelationship {
+  id            String           @id @default(uuid(7)) @db.Uuid
+  sourceAssetId String           @map("source_asset_id") @db.Uuid
+  targetAssetId String           @map("target_asset_id") @db.Uuid
+  type          RelationshipType
+  verified      Boolean          @default(true)
+  confidence    Int?
+  source        AssetSource      @default(manual)
+  description   String?          @db.VarChar(500)
+  createdById   String?          @map("created_by_id") @db.Uuid
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  sourceAsset Asset @relation("RelationshipSource", fields: [sourceAssetId], references: [id], onDelete: Cascade)
+  targetAsset Asset @relation("RelationshipTarget", fields: [targetAssetId], references: [id], onDelete: Cascade)
+  createdBy   User? @relation("RelationshipCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([sourceAssetId, targetAssetId, type])
+  @@index([targetAssetId])
+  @@map("asset_relationships")
+}
+
+// ---------------------------------------------------------------------------
+// Integrations and discovery
+// ---------------------------------------------------------------------------
+
+model CredentialReference {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  name            String    @unique @db.VarChar(150)
+  username        String?   @db.VarChar(150)
+  encryptedSecret String    @map("encrypted_secret") @db.Text
+  secretType      String    @default("password") @map("secret_type") @db.VarChar(30)
+  keyVersion      Int       @default(1) @map("key_version")
+  lastUsedAt      DateTime? @map("last_used_at")
+  rotatedAt       DateTime? @map("rotated_at")
+  createdById     String?   @map("created_by_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  createdBy    User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  integrations Integration[]
+
+  @@map("credential_references")
+}
+
+model Integration {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  name             String          @db.VarChar(150)
+  type             IntegrationType
+  vendor           String?         @db.VarChar(100)
+  endpoint         String?         @db.VarChar(500)
+  config           Json            @default("{}")
+  credentialId     String?         @map("credential_id") @db.Uuid
+  isEnabled        Boolean         @default(true) @map("is_enabled")
+  connectionStatus String          @default("unknown") @map("connection_status") @db.VarChar(30)
+  lastTestedAt     DateTime?       @map("last_tested_at")
+  lastSyncAt       DateTime?       @map("last_sync_at")
+  schedule         String?         @db.VarChar(100)
+  createdById      String?         @map("created_by_id") @db.Uuid
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+  deletedAt        DateTime?       @map("deleted_at")
+
+  credential            CredentialReference?   @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  createdBy             User?                  @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  jobs                  DiscoveryJob[]
+  schedules             DiscoverySchedule[]
+  discoveredAssets      Asset[]
+  storageSystems        StorageSystem[]
+  virtualizationManagers VirtualizationManager[]
+  kubernetesClusters    KubernetesCluster[]
+
+  @@index([type])
+  @@index([deletedAt])
+  @@map("integrations")
+}
+
+model DiscoveryJob {
+  id               String     @id @default(uuid(7)) @db.Uuid
+  source           AssetSource
+  integrationId    String?    @map("integration_id") @db.Uuid
+  status           JobStatus  @default(pending)
+  mode             JobMode    @default(full)
+  startedAt        DateTime?  @map("started_at")
+  finishedAt       DateTime?  @map("finished_at")
+  discoveredCount  Int        @default(0) @map("discovered_count")
+  createdCount     Int        @default(0) @map("created_count")
+  updatedCount     Int        @default(0) @map("updated_count")
+  skippedCount     Int        @default(0) @map("skipped_count")
+  errorCount       Int        @default(0) @map("error_count")
+  errorDetails     Json?      @map("error_details")
+  summary          Json?
+  cancelRequestedAt DateTime? @map("cancel_requested_at")
+  triggeredById    String?    @map("triggered_by_id") @db.Uuid
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
+
+  integration Integration?      @relation(fields: [integrationId], references: [id], onDelete: SetNull)
+  triggeredBy User?             @relation(fields: [triggeredById], references: [id], onDelete: SetNull)
+  results     DiscoveryResult[]
+
+  @@index([status, createdAt])
+  @@index([integrationId])
+  @@map("discovery_jobs")
+}
+
+model DiscoveryResult {
+  id         String          @id @default(uuid(7)) @db.Uuid
+  jobId      String          @map("job_id") @db.Uuid
+  entityType String          @map("entity_type") @db.VarChar(50)
+  externalId String?         @map("external_id") @db.VarChar(255)
+  action     DiscoveryAction
+  assetId    String?         @map("asset_id") @db.Uuid
+  message    String?         @db.VarChar(1000)
+  diff       Json?
+  createdAt  DateTime        @default(now()) @map("created_at")
+
+  job   DiscoveryJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  asset Asset?       @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@index([jobId, action])
+  @@index([assetId])
+  @@map("discovery_results")
+}
+
+/// Field-level provenance used by discovery to avoid overwriting values that
+/// were edited manually. There is no foreign key because the table is shared
+/// by several inventory entity types; callers delete rows when an entity is
+/// hard-deleted.
+model FieldProvenance {
+  id         String      @id @default(uuid(7)) @db.Uuid
+  entityType String      @map("entity_type") @db.VarChar(50)
+  entityId   String      @map("entity_id") @db.Uuid
+  fieldName  String      @map("field_name") @db.VarChar(100)
+  source     AssetSource
+  updatedAt  DateTime    @updatedAt @map("updated_at")
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  @@unique([entityType, entityId, fieldName])
+  @@index([entityType, entityId])
+  @@map("field_provenance")
+}
+
+model DiscoverySchedule {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  integrationId  String    @map("integration_id") @db.Uuid
+  cronExpression String    @map("cron_expression") @db.VarChar(100)
+  timezone       String    @default("UTC") @db.VarChar(100)
+  isEnabled      Boolean   @default(true) @map("is_enabled")
+  lastRunAt      DateTime? @map("last_run_at")
+  nextRunAt      DateTime? @map("next_run_at")
+  createdById    String?   @map("created_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  integration Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  createdBy   User?       @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([integrationId])
+  @@map("discovery_schedules")
+}
+
+// ---------------------------------------------------------------------------
+// Documentation
+// ---------------------------------------------------------------------------
+
+model Document {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  title          String           @db.VarChar(250)
+  slug           String           @db.VarChar(280)
+  category       DocumentCategory @default(other)
+  content        String           @default("")
+  tags           String[]         @default([])
+  relatedAssetId String?          @map("related_asset_id") @db.Uuid
+  environmentId  String?          @map("environment_id") @db.Uuid
+  ownerId        String?          @map("owner_id") @db.Uuid
+  isPublic       Boolean          @default(false) @map("is_public")
+  version        Int              @default(1)
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+  deletedAt      DateTime?        @map("deleted_at")
+
+  relatedAsset Asset?        @relation(fields: [relatedAssetId], references: [id], onDelete: SetNull)
+  environment  Environment?  @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+  owner        User?         @relation("DocumentOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  versions     DocumentVersion[]
+  attachments  DocumentAttachment[]
+
+  @@index([category])
+  @@index([deletedAt])
+  @@map("documents")
+}
+
+model DocumentVersion {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  documentId  String   @map("document_id") @db.Uuid
+  version     Int
+  title       String   @db.VarChar(250)
+  content     String
+  changeNote  String?  @map("change_note") @db.VarChar(500)
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  document  Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdBy User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([documentId, version])
+  @@map("document_versions")
+}
+
+model DocumentAttachment {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  documentId   String   @map("document_id") @db.Uuid
+  filename     String   @db.VarChar(255)
+  mimeType     String   @map("mime_type") @db.VarChar(150)
+  sizeBytes    Int      @map("size_bytes")
+  storagePath  String   @map("storage_path") @db.VarChar(500)
+  uploadedById String?  @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  uploadedBy User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([documentId])
+  @@map("document_attachments")
+}
+
+// ---------------------------------------------------------------------------
+// Maintenance
+// ---------------------------------------------------------------------------
+
+model MaintenanceRecord {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  assetId      String            @map("asset_id") @db.Uuid
+  title        String            @db.VarChar(250)
+  description  String?           @db.VarChar(5000)
+  type         MaintenanceType   @default(preventive)
+  startTime    DateTime          @map("start_time")
+  endTime      DateTime?         @map("end_time")
+  performedBy  String?           @map("performed_by") @db.VarChar(150)
+  result       MaintenanceResult @default(pending)
+  remarks      String?           @db.VarChar(5000)
+  createdById  String?           @map("created_by_id") @db.Uuid
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+  deletedAt    DateTime?         @map("deleted_at")
+
+  asset       Asset                  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  createdBy   User?                  @relation("MaintenanceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  attachments MaintenanceAttachment[]
+
+  @@index([assetId, startTime])
+  @@index([deletedAt])
+  @@map("maintenance_records")
+}
+
+model MaintenanceAttachment {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  maintenanceId String   @map("maintenance_id") @db.Uuid
+  filename      String   @db.VarChar(255)
+  mimeType      String   @map("mime_type") @db.VarChar(150)
+  sizeBytes     Int      @map("size_bytes")
+  storagePath   String   @map("storage_path") @db.VarChar(500)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  maintenance MaintenanceRecord @relation(fields: [maintenanceId], references: [id], onDelete: Cascade)
+
+  @@index([maintenanceId])
+  @@map("maintenance_attachments")
+}
+
+// ---------------------------------------------------------------------------
+// Operations: audit, capacity, notifications, imports
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  actorEmail String?  @map("actor_email") @db.VarChar(255)
+  action     String   @db.VarChar(100)
+  entityType String   @map("entity_type") @db.VarChar(100)
+  entityId   String?  @map("entity_id") @db.VarChar(100)
+  changes    Json?
+  ipAddress  String?  @map("ip_address") @db.VarChar(64)
+  userAgent  String?  @map("user_agent") @db.VarChar(500)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@index([actorId])
+  @@map("audit_logs")
+}
+
+model CapacitySnapshot {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  entityType   String   @map("entity_type") @db.VarChar(50)
+  entityId     String   @map("entity_id") @db.Uuid
+  totalBytes   BigInt   @map("total_bytes")
+  usedBytes    BigInt   @map("used_bytes")
+  freeBytes    BigInt   @map("free_bytes")
+  usagePercent Float    @map("usage_percent")
+  capturedAt   DateTime @default(now()) @map("captured_at")
+
+  @@index([entityType, entityId, capturedAt])
+  @@map("capacity_snapshots")
+}
+
+model Notification {
+  id        String            @id @default(uuid(7)) @db.Uuid
+  userId    String?           @map("user_id") @db.Uuid
+  type      String            @default("system") @db.VarChar(50)
+  level     NotificationLevel @default(info)
+  title     String            @db.VarChar(250)
+  message   String            @db.VarChar(2000)
+  link      String?           @db.VarChar(500)
+  isRead    Boolean           @default(false) @map("is_read")
+  readAt    DateTime?         @map("read_at")
+  createdAt DateTime          @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model ImportJob {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  type        ImportType
+  filename    String       @db.VarChar(255)
+  status      ImportStatus @default(pending)
+  totalRows   Int          @default(0) @map("total_rows")
+  createdRows Int          @default(0) @map("created_rows")
+  updatedRows Int          @default(0) @map("updated_rows")
+  skippedRows Int          @default(0) @map("skipped_rows")
+  errorRows   Int          @default(0) @map("error_rows")
+  mapping     Json?
+  errorReport Json?        @map("error_report")
+  sourcePath  String?      @map("source_path") @db.VarChar(500)
+  createdById String?      @map("created_by_id") @db.Uuid
+  startedAt   DateTime?    @map("started_at")
+  finishedAt  DateTime?    @map("finished_at")
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  createdBy User?            @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  rowErrors ImportRowError[]
+
+  @@index([createdAt])
+  @@map("import_jobs")
+}
+
+model ImportRowError {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  jobId     String   @map("job_id") @db.Uuid
+  rowNumber Int      @map("row_number")
+  field     String?  @db.VarChar(100)
+  message   String   @db.VarChar(1000)
+  rawData   Json?    @map("raw_data")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  job ImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+  @@map("import_row_errors")
+}

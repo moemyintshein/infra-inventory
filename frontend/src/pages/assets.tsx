@@ -1,0 +1,462 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Archive, ArchiveRestore, Pencil, Plus, Server, Trash2, Upload } from "lucide-react";
+import { toast } from "sonner";
+import { api, type ListResponse } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { formatDate, humanize, relativeTime } from "@/lib/utils";
+import { DataTable, TableFooter, type Column, type SortState } from "@/components/shared/table";
+import { FilterBar, PageHeader, SearchInput, StatusBadge } from "@/components/shared/common";
+import { ExportMenu } from "@/components/shared/export-menu";
+import { Button } from "@/components/ui/primitives";
+import { FilterSelect } from "@/components/ui/select";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/overlays";
+import { AssetFormModal } from "@/features/assets/asset-form";
+import type { AssetRow, ReferenceItem } from "@/lib/types";
+import { MoreHorizontal } from "lucide-react";
+
+interface AssetsPageProps {
+  category?: "physical_server" | "virtual_machine";
+}
+
+export function AssetsPage({ category }: AssetsPageProps) {
+  const { hasPermission } = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const [q, setQ] = useState(searchParams.get("q") ?? "");
+  const [environmentId, setEnvironmentId] = useState("all");
+  const [locationId, setLocationId] = useState("all");
+  const [assetTypeId, setAssetTypeId] = useState("all");
+  const [status, setStatus] = useState("all");
+  const [archived, setArchived] = useState<"false" | "true" | "all">("false");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [sort, setSort] = useState<SortState | null>({ field: "updatedAt", direction: "desc" });
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<AssetRow | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AssetRow | null>(null);
+  const [bulkAction, setBulkAction] = useState<"archive" | "restore" | "delete" | null>(null);
+
+  const environments = useQuery({
+    queryKey: ["reference", "environments"],
+    queryFn: () => api.get<{ data: ReferenceItem[] }>("/reference/environments"),
+    staleTime: 5 * 60_000,
+  });
+  const locations = useQuery({
+    queryKey: ["reference", "locations"],
+    queryFn: () => api.get<{ data: ReferenceItem[] }>("/reference/locations"),
+    staleTime: 5 * 60_000,
+  });
+  const assetTypes = useQuery({
+    queryKey: ["reference", "asset-types"],
+    queryFn: () => api.get<{ data: ReferenceItem[] }>("/reference/asset-types"),
+    staleTime: 5 * 60_000,
+  });
+
+  const filters = useMemo(
+    () => ({
+      page,
+      pageSize,
+      sort: sort ? `${sort.field}:${sort.direction}` : undefined,
+      q: q || undefined,
+      category,
+      assetTypeId: assetTypeId === "all" ? undefined : assetTypeId,
+      environmentId: environmentId === "all" ? undefined : environmentId,
+      locationId: locationId === "all" ? undefined : locationId,
+      status: status === "all" ? undefined : status,
+      archived,
+    }),
+    [page, pageSize, sort, q, category, assetTypeId, environmentId, locationId, status, archived],
+  );
+
+  const assets = useQuery({
+    queryKey: ["assets", filters],
+    queryFn: () => api.get<ListResponse<AssetRow>>("/assets", filters),
+  });
+
+  useEffect(() => {
+    if (searchParams.get("new") === "1" && hasPermission("asset:write")) {
+      setEditing(null);
+      setFormOpen(true);
+      searchParams.delete("new");
+      setSearchParams(searchParams, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
+  const invalidate = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["assets"] }),
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+    ]);
+    setSelected(new Set());
+  };
+
+  const bulkMutation = useMutation({
+    mutationFn: (action: "archive" | "restore" | "delete") =>
+      api.post<{ data: { affected: number } }>("/assets/bulk", { ids: [...selected], action }),
+    onSuccess: async (response) => {
+      toast.success(`${response.data.affected} asset(s) updated`);
+      setBulkAction(null);
+      await invalidate();
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (asset: AssetRow) => api.delete(`/assets/${asset.id}`),
+    onSuccess: async () => {
+      toast.success("Asset deleted");
+      setDeleteTarget(null);
+      await invalidate();
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  const title = category === "physical_server" ? "Physical Servers" : category === "virtual_machine" ? "Virtual Machines" : "Assets";
+  const breadcrumbs = [{ label: "Infrastructure", href: "/infrastructure" }, { label: title }];
+  const rows = assets.data?.data ?? [];
+  const meta = assets.data?.meta;
+
+  const toggleArchived = async (asset: AssetRow) => {
+    try {
+      await api.post(`/assets/${asset.id}/${asset.status === "archived" ? "restore" : "archive"}`, {});
+      toast.success(asset.status === "archived" ? "Asset restored" : "Asset archived");
+      await invalidate();
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const columns: Array<Column<AssetRow>> = [
+    {
+      key: "hostname",
+      header: "Hostname",
+      sortable: true,
+      render: (asset) => (
+        <div className="min-w-0">
+          <Link to={`/assets/${asset.id}`} className="block truncate font-medium text-slate-900 hover:text-brand-600 hover:underline">
+            {asset.hostname}
+          </Link>
+          <p className="truncate text-[11px] text-slate-400">
+            {asset.displayName ?? asset.assetType?.name ?? "—"}
+            {asset.assetTag ? ` · ${asset.assetTag}` : ""}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "assetType",
+      header: "Type",
+      render: (asset) => <span className="text-xs text-slate-600">{asset.assetType?.name ?? "—"}</span>,
+    },
+    {
+      key: "assetCode",
+      header: "Code / Category",
+      sortable: true,
+      render: (asset) => (
+        <div className="min-w-0">
+          {asset.assetCode ? (
+            <span className="font-mono text-xs font-medium text-slate-800">{asset.assetCode}</span>
+          ) : (
+            <span className="text-xs text-slate-400">—</span>
+          )}
+          {asset.assetCategory ? <p className="truncate text-[11px] text-slate-500">{asset.assetCategory}</p> : null}
+        </div>
+      ),
+    },
+    {
+      key: "environment",
+      header: "Environment",
+      render: (asset) =>
+        asset.environment ? (
+          <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: asset.environment.color ?? "#94a3b8" }} />
+            {asset.environment.name}
+          </span>
+        ) : (
+          <span className="text-xs text-slate-400">Unassigned</span>
+        ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      sortable: true,
+      render: (asset) => <StatusBadge status={asset.status} />,
+    },
+    {
+      key: "primaryIp",
+      header: "Primary IP",
+      render: (asset) => <span className="font-mono text-xs text-slate-600">{asset.primaryIp ?? "—"}</span>,
+    },
+    {
+      key: "ownerName",
+      header: "Owner",
+      render: (asset) => (
+        <span className="text-xs text-slate-600">{asset.ownerName ?? <span className="text-slate-400">Unassigned</span>}</span>
+      ),
+    },
+    {
+      key: "lastDiscoveredAt",
+      header: "Last discovered",
+      sortable: true,
+      render: (asset) => <span className="text-xs text-slate-500">{asset.lastDiscoveredAt ? relativeTime(asset.lastDiscoveredAt) : "—"}</span>,
+    },
+    {
+      key: "updatedAt",
+      header: "Updated",
+      sortable: true,
+      render: (asset) => <span className="text-xs text-slate-500">{formatDate(asset.updatedAt)}</span>,
+    },
+    {
+      key: "actions",
+      header: "",
+      align: "right",
+      render: (asset) => (
+        <div onClick={(event) => event.stopPropagation()}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" onClick={(event) => event.stopPropagation()} aria-label="Asset actions">
+                <MoreHorizontal className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuLabel>Actions</DropdownMenuLabel>
+              <DropdownMenuItem onSelect={() => navigate(`/assets/${asset.id}`)}>View details</DropdownMenuItem>
+              {hasPermission("asset:write") ? (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    setEditing(asset);
+                    setFormOpen(true);
+                  }}
+                >
+                  <Pencil className="h-3.5 w-3.5" /> Edit asset
+                </DropdownMenuItem>
+              ) : null}
+              {hasPermission("asset:write") ? (
+                <DropdownMenuItem onSelect={() => void toggleArchived(asset)}>
+                  {asset.status === "archived" ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
+                  {asset.status === "archived" ? "Restore" : "Archive"}
+                </DropdownMenuItem>
+              ) : null}
+              {hasPermission("asset:delete") ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem destructive onSelect={() => setDeleteTarget(asset)}>
+                    <Trash2 className="h-3.5 w-3.5" /> Delete asset
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <PageHeader
+        title={title}
+        description={
+          category === "physical_server"
+            ? "Physical compute inventory with hardware, placement and ownership detail."
+            : category === "virtual_machine"
+              ? "Virtual machine inventory, including VMware guest configuration and placement."
+              : "Central inventory of every infrastructure asset in the CMDB."
+        }
+        breadcrumbs={breadcrumbs}
+        actions={
+          <>
+            <ExportMenu path="/export/assets" query={{ ...filters, page: undefined, pageSize: undefined }} />
+            {hasPermission("import:run") ? (
+              <Button variant="outline" size="sm" onClick={() => navigate("/administration?tab=import")}>
+                <Upload className="h-3.5 w-3.5" /> Import
+              </Button>
+            ) : null}
+            {hasPermission("asset:write") ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setEditing(null);
+                  setFormOpen(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" /> New asset
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+
+      <div className="mb-3 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+        <FilterBar>
+          <SearchInput value={q} onChange={(value) => { setQ(value); setPage(1); }} placeholder="Search hostname, code, category, tag, serial, IP, owner…" className="w-full sm:w-72" />
+          {!category ? (
+            <FilterSelect
+              value={assetTypeId}
+              onValueChange={(value) => { setAssetTypeId(value); setPage(1); }}
+              placeholder="All types"
+              options={(assetTypes.data?.data ?? []).map((type) => ({ value: type.id, label: type.name }))}
+            />
+          ) : null}
+          <FilterSelect
+            value={environmentId}
+            onValueChange={(value) => { setEnvironmentId(value); setPage(1); }}
+            placeholder="All environments"
+            options={(environments.data?.data ?? []).map((environment) => ({ value: environment.id, label: environment.name }))}
+          />
+          <FilterSelect
+            value={locationId}
+            onValueChange={(value) => { setLocationId(value); setPage(1); }}
+            placeholder="All locations"
+            options={(locations.data?.data ?? []).map((location) => ({ value: location.id, label: location.name }))}
+          />
+          <FilterSelect
+            value={status}
+            onValueChange={(value) => { setStatus(value); setPage(1); }}
+            placeholder="All statuses"
+            options={["active", "inactive", "maintenance", "provisioning", "retired", "archived", "unknown"].map((value) => ({
+              value,
+              label: humanize(value),
+            }))}
+          />
+          <FilterSelect
+            value={archived}
+            onValueChange={(value) => { setArchived(value as "false" | "true" | "all"); setPage(1); }}
+            placeholder="Active only"
+            options={[
+              { value: "false", label: "Active only" },
+              { value: "true", label: "Archived only" },
+              { value: "all", label: "Include archived" },
+            ]}
+          />
+        </FilterBar>
+      </div>
+
+      {selected.size > 0 ? (
+        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-brand-200 bg-brand-50/60 px-3 py-2 text-xs text-slate-700">
+          <span className="font-medium">{selected.size} selected</span>
+          <Button variant="outline" size="xs" onClick={() => setBulkAction("archive")}>
+            <Archive className="h-3 w-3" /> Archive
+          </Button>
+          <Button variant="outline" size="xs" onClick={() => setBulkAction("restore")}>
+            <ArchiveRestore className="h-3 w-3" /> Restore
+          </Button>
+          {hasPermission("asset:delete") ? (
+            <Button variant="outline" size="xs" className="text-red-600" onClick={() => setBulkAction("delete")}>
+              <Trash2 className="h-3 w-3" /> Delete
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="xs" className="ml-auto" onClick={() => setSelected(new Set())}>
+            Clear selection
+          </Button>
+        </div>
+      ) : null}
+
+      <DataTable
+        columns={columns}
+        rows={rows}
+        getRowId={(asset) => asset.id}
+        loading={assets.isLoading}
+        error={assets.error as Error | null}
+        onRetry={() => void assets.refetch()}
+        onRowClick={(asset) => navigate(`/assets/${asset.id}`)}
+        emptyTitle={category === "physical_server" ? "No physical servers found" : category === "virtual_machine" ? "No virtual machines found" : "No assets found"}
+        emptyDescription="Adjust the filters, import a CSV/XLSX file, or create a new asset."
+        emptyIcon={Server}
+        emptyAction={
+          hasPermission("asset:write") ? (
+            <Button variant="primary" size="sm" onClick={() => { setEditing(null); setFormOpen(true); }}>
+              <Plus className="h-3.5 w-3.5" /> New asset
+            </Button>
+          ) : undefined
+        }
+        selection={{ selected, onChange: setSelected }}
+        sort={sort}
+        onSortChange={(next) => { setSort(next); setPage(1); }}
+        footer={
+          meta ? (
+            <TableFooter
+              page={meta.page}
+              pageSize={meta.pageSize}
+              total={meta.total}
+              totalPages={meta.totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+              selectionCount={selected.size}
+            />
+          ) : null
+        }
+      />
+
+      <p className="mt-2 flex items-center gap-1 text-[11px] text-slate-400">
+        <span className="inline-block h-3 w-3 rounded border border-slate-300" /> Use the row checkboxes for bulk archive, restore or delete.
+      </p>
+
+      <AssetFormModal
+        open={formOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open);
+          if (!open) setEditing(null);
+        }}
+        asset={editing}
+        defaultCategory={category}
+        onSaved={(asset) => {
+          if (!editing) navigate(`/assets/${asset.id}`);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Delete this asset?"
+        description={
+          deleteTarget
+            ? `${deleteTarget.hostname} will be soft-deleted and hidden from inventory. The record is retained for audit and can be recovered by an administrator from the database.`
+            : ""
+        }
+        confirmLabel="Delete asset"
+        destructive
+        loading={deleteMutation.isPending}
+        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget)}
+      />
+
+      <ConfirmDialog
+        open={bulkAction !== null}
+        onOpenChange={(open) => !open && setBulkAction(null)}
+        title={
+          bulkAction === "delete"
+            ? `Delete ${selected.size} assets?`
+            : bulkAction === "archive"
+              ? `Archive ${selected.size} assets?`
+              : `Restore ${selected.size} assets?`
+        }
+        description={
+          bulkAction === "delete"
+            ? "Soft-deleted assets are hidden from inventory and excluded from reports. This action is recorded in the audit log."
+            : bulkAction === "archive"
+              ? "Archived assets remain in the database but are excluded from active inventory views."
+              : "Restored assets return to active status."
+        }
+        confirmLabel={bulkAction === "delete" ? "Delete" : bulkAction === "archive" ? "Archive" : "Restore"}
+        destructive={bulkAction === "delete"}
+        loading={bulkMutation.isPending}
+        onConfirm={() => bulkAction && bulkMutation.mutate(bulkAction)}
+      />
+    </div>
+  );
+}
