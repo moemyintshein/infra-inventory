@@ -4,6 +4,7 @@ import { ArrowLeft, KeyRound, Loader2, LockKeyhole, ShieldCheck, Database, Netwo
 import { QRCodeSVG } from "qrcode.react";
 import { api } from "@/lib/api";
 import { useAuth, type MfaEnrollmentResult } from "@/lib/auth";
+import { consumeSessionNotice } from "@/lib/session-idle";
 import { Button, Field, Input } from "@/components/ui/primitives";
 
 interface SetupResponse {
@@ -15,6 +16,7 @@ interface SessionResponse {
   user: MfaEnrollmentResult["user"];
   accessToken: string;
   expiresIn: number;
+  idleTimeoutMinutes: number;
 }
 
 type Stage = "credentials" | "mfa" | "enroll" | "recovery-codes";
@@ -32,6 +34,7 @@ export function LoginPage() {
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [useRecoveryCode, setUseRecoveryCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice] = useState<string | null>(() => consumeSessionNotice());
   const [submitting, setSubmitting] = useState(false);
 
   if (status === "authenticated" && user && !user.mustChangePassword) {
@@ -178,6 +181,12 @@ export function LoginPage() {
                   ? "Scan the QR code with your authenticator app, then enter the code."
                   : "Store these one-time codes somewhere safe. Each code can be used once."}
           </p>
+
+          {notice ? (
+            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              {notice}
+            </div>
+          ) : null}
 
           {error ? (
             <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>

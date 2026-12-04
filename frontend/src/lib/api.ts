@@ -1,8 +1,21 @@
+import {
+  broadcastSessionEnded,
+  getSessionIdleTimeoutMinutes,
+  setSessionIdleTimeoutMinutes,
+  setSessionNotice,
+} from "./session-idle";
+
 const API_BASE = "/api/v1";
 
 let accessToken: string | null = null;
 let onUnauthorized: (() => void) | null = null;
-let refreshPromise: Promise<boolean> | null = null;
+let refreshPromise: Promise<RefreshedSession | null> | null = null;
+
+export interface RefreshedSession {
+  accessToken: string;
+  expiresIn: number;
+  idleTimeoutMinutes: number;
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -61,7 +74,7 @@ async function parseError(response: Response): Promise<ApiError> {
   }
 }
 
-async function refreshAccessToken(): Promise<boolean> {
+async function refreshAccessToken(): Promise<RefreshedSession | null> {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {
@@ -70,13 +83,41 @@ async function refreshAccessToken(): Promise<boolean> {
           credentials: "include",
           headers: { "content-type": "application/json" },
         });
-        if (!response.ok) return false;
-        const body = (await response.json()) as { data?: { accessToken?: string } };
-        if (!body.data?.accessToken) return false;
+        if (!response.ok) {
+          if (response.status === 401) {
+            try {
+              const body = (await response.json()) as {
+                error?: { message?: string; details?: { reason?: string } };
+              };
+              if (body.error?.details?.reason === "idle_timeout") {
+                const message =
+                  body.error.message ?? "Your session expired due to inactivity. Please sign in again.";
+                setSessionNotice(message);
+                broadcastSessionEnded(message);
+              }
+            } catch {
+              // Ignore malformed error responses.
+            }
+          }
+          return null;
+        }
+        const body = (await response.json()) as {
+          data?: { accessToken?: string; expiresIn?: number; idleTimeoutMinutes?: number };
+        };
+        if (!body.data?.accessToken) return null;
         accessToken = body.data.accessToken;
-        return true;
+        const idleTimeoutMinutes =
+          typeof body.data.idleTimeoutMinutes === "number"
+            ? body.data.idleTimeoutMinutes
+            : getSessionIdleTimeoutMinutes();
+        setSessionIdleTimeoutMinutes(idleTimeoutMinutes);
+        return {
+          accessToken: body.data.accessToken,
+          expiresIn: body.data.expiresIn ?? 0,
+          idleTimeoutMinutes,
+        };
       } catch {
-        return false;
+        return null;
       } finally {
         setTimeout(() => {
           refreshPromise = null;

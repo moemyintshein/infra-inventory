@@ -61,7 +61,7 @@ const SYSTEM_SETTINGS = [
     description: "Allow discovery to overwrite fields that were last edited manually",
   },
   { key: "retention.archivedAssetsDays", value: 365, description: "Days an archived asset is retained before purge" },
-  { key: "security.sessionIdleTimeoutMinutes", value: 60, description: "Idle timeout for browser sessions" },
+  { key: "security.sessionIdleTimeoutMinutes", value: 60, description: "Minutes of inactivity before a browser session is signed out (5-1440)" },
 ];
 
 async function seedIdentity(): Promise<void> {

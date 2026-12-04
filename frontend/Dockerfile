@@ -10,7 +10,7 @@ COPY packages/shared/package.json packages/shared/
 COPY backend/package.json backend/
 COPY frontend/package.json frontend/
 
-RUN npm ci --workspace @infravault/shared --workspace @infravault/frontend --include-workspace-root
+RUN npm ci --workspace @infravault/shared --workspace @infravault/frontend --include-workspace-root --include=optional
 
 COPY packages/shared packages/shared
 COPY frontend frontend

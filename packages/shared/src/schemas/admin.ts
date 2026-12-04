@@ -105,6 +105,14 @@ export const integrationCreateSchema = z.object({
 export const integrationUpdateSchema = integrationCreateSchema.partial().extend({
   config: z.record(z.string(), z.unknown()).optional(),
   isEnabled: z.boolean().optional(),
+  endpoint: z.preprocess(
+    (v) => (v === "" ? null : v === undefined ? undefined : v),
+    z.url("Enter a valid endpoint URL").max(500).nullable().optional(),
+  ),
+  credentialId: z.preprocess(
+    (v) => (v === "" ? null : v === undefined ? undefined : v),
+    z.string().uuid().nullable().optional(),
+  ),
 });
 
 export const credentialCreateSchema = z.object({

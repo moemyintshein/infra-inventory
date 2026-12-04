@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import supertest from "supertest";
 import { app, cleanupUsers, login, prisma, createTestUser } from "../helpers";
+import { clearSessionActivity, touchSessionActivity } from "../../src/lib/redis";
 
 const request = supertest(app);
 
@@ -48,6 +49,73 @@ describe("authentication", () => {
     const response = await request.get("/api/v1/auth/me").set("authorization", `Bearer ${user.token}`);
     expect(JSON.stringify(response.body)).not.toContain("passwordHash");
     expect(JSON.stringify(response.body)).not.toContain("$argon2");
+  });
+});
+
+describe("session idle timeout", () => {
+  it("returns the configured idle timeout when signing in", async () => {
+    const user = await createTestUser("viewer");
+    const response = await request.post("/api/v1/auth/login").send({ email: user.email, password: user.password });
+    expect(response.status).toBe(200);
+    expect(response.body.data.idleTimeoutMinutes).toBe(60);
+  });
+
+  it("rotates the refresh token while the session is active", async () => {
+    const user = await createTestUser("viewer");
+    const agent = supertest.agent(app);
+    const signedIn = await agent.post("/api/v1/auth/login").send({ email: user.email, password: user.password });
+    expect(signedIn.status).toBe(200);
+
+    const response = await agent.post("/api/v1/auth/refresh");
+    expect(response.status).toBe(200);
+    expect(response.body.data.accessToken).toBeTruthy();
+    expect(response.body.data.idleTimeoutMinutes).toBe(60);
+  });
+
+  it("allows a refresh when recent activity exists despite an older token", async () => {
+    const user = await createTestUser("viewer");
+    const agent = supertest.agent(app);
+    const signedIn = await agent.post("/api/v1/auth/login").send({ email: user.email, password: user.password });
+    expect(signedIn.status).toBe(200);
+
+    const stored = await prisma.refreshToken.findFirstOrThrow({
+      where: { userId: user.id },
+      orderBy: { createdAt: "desc" },
+    });
+    await prisma.refreshToken.update({
+      where: { id: stored.id },
+      data: { createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+    });
+    await touchSessionActivity(stored.familyId);
+
+    const response = await agent.post("/api/v1/auth/refresh");
+    expect(response.status).toBe(200);
+  });
+
+  it("rejects a refresh after the session has been idle beyond the timeout", async () => {
+    const user = await createTestUser("viewer");
+    const agent = supertest.agent(app);
+    const signedIn = await agent.post("/api/v1/auth/login").send({ email: user.email, password: user.password });
+    expect(signedIn.status).toBe(200);
+
+    const stored = await prisma.refreshToken.findFirstOrThrow({
+      where: { userId: user.id },
+      orderBy: { createdAt: "desc" },
+    });
+    await prisma.refreshToken.update({
+      where: { id: stored.id },
+      data: { createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+    });
+    await clearSessionActivity(stored.familyId);
+
+    const response = await agent.post("/api/v1/auth/refresh");
+    expect(response.status).toBe(401);
+    expect(response.body.error.message).toContain("inactivity");
+    expect(response.body.error.details?.reason).toBe("idle_timeout");
+
+    const family = await prisma.refreshToken.findMany({ where: { familyId: stored.familyId } });
+    expect(family.length).toBeGreaterThan(0);
+    expect(family.every((token) => token.revokedAt !== null)).toBe(true);
   });
 });
 

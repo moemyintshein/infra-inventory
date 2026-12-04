@@ -56,6 +56,26 @@ describe("update schemas do not inject create defaults", () => {
   }
 });
 
+describe("integration updates", () => {
+  it("allows clearing the credential with an empty value or null", () => {
+    expect(integrationUpdateSchema.parse({ credentialId: "" }).credentialId).toBeNull();
+    expect(integrationUpdateSchema.parse({ credentialId: null }).credentialId).toBeNull();
+    expect(integrationUpdateSchema.parse({ credentialId: "00000000-0000-4000-8000-000000000001" }).credentialId).toBe(
+      "00000000-0000-4000-8000-000000000001",
+    );
+    expect(integrationUpdateSchema.parse({}).credentialId).toBeUndefined();
+  });
+
+  it("allows clearing an endpoint with an empty value or null", () => {
+    expect(integrationUpdateSchema.parse({ endpoint: "" }).endpoint).toBeNull();
+    expect(integrationUpdateSchema.parse({ endpoint: null }).endpoint).toBeNull();
+    expect(integrationUpdateSchema.parse({ endpoint: "https://vcenter.example.test" }).endpoint).toBe(
+      "https://vcenter.example.test",
+    );
+    expect(integrationUpdateSchema.parse({}).endpoint).toBeUndefined();
+  });
+});
+
 describe("asset code and category", () => {
   it("accepts code and category on asset create and clears them on empty update", () => {
     const created = assetCreateSchema.parse({

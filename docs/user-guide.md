@@ -188,7 +188,7 @@ Imports are transactional: if any row is invalid the commit is refused and nothi
 - **Users** — create accounts, assign roles, enable/disable, reset passwords, delete. The last active administrator cannot be removed.
 - **Roles** — inspect system roles; create custom roles from the permission catalogue. System roles are immutable.
 - **Reference data** — asset types, environments, locations/racks and operating systems.
-- **Settings** — duplicate-detection strategy, discovery overwrite policy, retention and session timeout.
+- **Settings** — duplicate-detection strategy, discovery overwrite policy, retention and session idle timeout. Browser sessions are signed out after the configured number of idle minutes.
 - **Audit log** — search by action, entity, actor or date; expand a row to inspect the change payload.
 - **Import** — see above.
 

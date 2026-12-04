@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- Browser sessions are signed out after the configurable idle timeout (60
+  minutes by default). Idle time is tracked in the browser and enforced again
+  when a refresh token is rotated.
+
 ## [1.0.0] - 2026-12-02
 
 First public release.

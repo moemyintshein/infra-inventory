@@ -11,7 +11,7 @@ import {
   refreshCookieOptions,
   signAccessToken,
 } from "../../lib/tokens";
-import { revokeUserTokens } from "../../lib/redis";
+import { revokeUserTokens, getSessionLastActivity, touchSessionActivity } from "../../lib/redis";
 import { recordAudit, requestIp } from "../../lib/audit";
 import { BadRequestError, UnauthorizedError, ForbiddenError } from "../../lib/errors";
 import { logger } from "../../lib/logger";
@@ -58,6 +58,7 @@ export interface AuthResult {
   user: SessionUser;
   accessToken: string;
   expiresIn: number;
+  idleTimeoutMinutes: number;
   refreshToken: string;
   refreshMaxAgeMs: number;
 }
@@ -112,7 +113,10 @@ function toSessionUser(user: UserWithRoles): SessionUser {
   };
 }
 
-export function buildAccessToken(user: UserWithRoles): { token: string; sessionUser: SessionUser } {
+export function buildAccessToken(
+  user: UserWithRoles,
+  sessionId?: string,
+): { token: string; sessionUser: SessionUser } {
   const sessionUser = toSessionUser(user);
   const token = signAccessToken({
     sub: user.id,
@@ -121,6 +125,7 @@ export function buildAccessToken(user: UserWithRoles): { token: string; sessionU
     permissions: sessionUser.permissions,
     tokenVersion: user.tokenVersion,
     mustChangePassword: user.mustChangePassword,
+    ...(sessionId ? { sid: sessionId } : {}),
   });
   return { token, sessionUser };
 }
@@ -149,6 +154,7 @@ async function issueRefreshToken(
       userAgent: req.get("user-agent")?.slice(0, 500) ?? null,
     },
   });
+  await touchSessionActivity(familyId);
   return { raw, maxAgeMs };
 }
 
@@ -222,14 +228,16 @@ async function consumeAuthChallenge(challengeId: string): Promise<void> {
 }
 
 async function completeLogin(user: UserWithRoles, req: Request): Promise<AuthResult> {
+  const settings = await getSettings();
   const updated = await prisma.user.update({
     where: { id: user.id },
     data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() },
     include: userInclude,
   });
 
-  const { token, sessionUser } = buildAccessToken(updated);
-  const refresh = await issueRefreshToken(updated.id, randomUuid(), req);
+  const familyId = randomUuid();
+  const { token, sessionUser } = buildAccessToken(updated, familyId);
+  const refresh = await issueRefreshToken(updated.id, familyId, req);
 
   await recordAudit({
     action: "auth.login",
@@ -251,6 +259,7 @@ async function completeLogin(user: UserWithRoles, req: Request): Promise<AuthRes
     user: sessionUser,
     accessToken: token,
     expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+    idleTimeoutMinutes: settings.sessionIdleTimeoutMinutes,
     refreshToken: refresh.raw,
     refreshMaxAgeMs: refresh.maxAgeMs,
   };
@@ -537,18 +546,48 @@ export async function rotateRefreshToken(rawToken: string, req: Request): Promis
     throw new UnauthorizedError("This account is no longer active");
   }
 
+  const settings = await getSettings();
+  const lastActivity = await getSessionLastActivity(stored.familyId);
+  const timeoutMs = settings.sessionIdleTimeoutMinutes * 60_000;
+  // Without an activity marker (for example after a Redis restart), fall back to
+  // the token's creation time. Include an access-token cushion so an active
+  // session is not rejected when the configured timeout is shorter than the TTL.
+  const effectiveTimeoutMs =
+    lastActivity === null
+      ? Math.max(timeoutMs, (ACCESS_TOKEN_TTL_SECONDS + 60) * 1000)
+      : timeoutMs;
+
+  if (Date.now() - (lastActivity ?? stored.createdAt.getTime()) >= effectiveTimeoutMs) {
+    await prisma.refreshToken.updateMany({
+      where: { familyId: stored.familyId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await recordAudit({
+      action: "auth.idle_timeout",
+      entityType: "auth",
+      entityId: user.id,
+      changes: { idleTimeoutMinutes: settings.sessionIdleTimeoutMinutes },
+      req,
+      actor: { id: user.id, email: user.email },
+    });
+    throw new UnauthorizedError("Your session expired due to inactivity. Please sign in again.", {
+      reason: "idle_timeout",
+    });
+  }
+
   const next = await issueRefreshToken(user.id, stored.familyId, req);
   await prisma.refreshToken.update({
     where: { id: stored.id },
     data: { revokedAt: new Date(), replacedById: null },
   });
 
-  const { token, sessionUser } = buildAccessToken(user);
+  const { token, sessionUser } = buildAccessToken(user, stored.familyId);
 
   return {
     user: sessionUser,
     accessToken: token,
     expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+    idleTimeoutMinutes: settings.sessionIdleTimeoutMinutes,
     refreshToken: next.raw,
     refreshMaxAgeMs: next.maxAgeMs,
   };

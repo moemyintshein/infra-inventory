@@ -1,12 +1,36 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, setAccessToken, setUnauthorizedHandler } from "./api";
 import type { SessionUser, SingleResponse } from "./types";
+import {
+  broadcastSessionEnded,
+  clearSessionEndedMarker,
+  clearSessionIdleState,
+  getExpiredPersistedSession,
+  getLastActivityAt,
+  getSessionEnded,
+  getSessionIdleTimeoutMinutes,
+  markSessionActivity,
+  parseSessionEnded,
+  setSessionIdleTimeoutMinutes,
+  setSessionNotice,
+  SESSION_ENDED_KEY,
+} from "./session-idle";
 
 interface LoginResponse {
   user: SessionUser;
   accessToken: string;
   expiresIn: number;
+  idleTimeoutMinutes: number;
 }
 
 export interface MfaChallengeResponse {
@@ -40,6 +64,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [status, setStatus] = useState<AuthStatus>("loading");
+  const lastActivityRef = useRef(0);
+  const lastPersistRef = useRef(0);
+  const idleLogoutRef = useRef(false);
 
   const loadUser = useCallback(async () => {
     const response = await api.get<SingleResponse<SessionUser>>("/auth/me");
@@ -47,17 +74,61 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return response.data;
   }, []);
 
+  const clearLocalSession = useCallback(() => {
+    queryClient.clear();
+    setAccessToken(null);
+    setUser(null);
+    setStatus("anonymous");
+  }, [queryClient]);
+
+  const endSession = useCallback(
+    async (message: string | null) => {
+      try {
+        await api.post("/auth/logout");
+      } catch {
+        // The local session is cleared regardless of the network result.
+      }
+      clearSessionIdleState();
+      broadcastSessionEnded(message);
+      if (message) setSessionNotice(message);
+      clearLocalSession();
+    },
+    [clearLocalSession],
+  );
+
+  const logout = useCallback(() => endSession(null), [endSession]);
+
   useEffect(() => {
     let cancelled = false;
 
     const bootstrap = async () => {
       try {
+        const ended = getSessionEnded();
+        if (ended) {
+          if (ended.message) setSessionNotice(ended.message);
+          clearSessionIdleState();
+          if (!cancelled) setStatus("anonymous");
+          return;
+        }
+
+        const expired = getExpiredPersistedSession();
+        if (expired) {
+          await endSession(
+            `You were signed out after ${expired.timeoutMinutes} minutes of inactivity.`,
+          );
+          return;
+        }
+
         const refreshed = await api.refresh();
         if (!refreshed) {
           if (!cancelled) setStatus("anonymous");
           return;
         }
         const current = await loadUser();
+        if (getSessionEnded()) {
+          clearLocalSession();
+          return;
+        }
         if (!cancelled) {
           setUser(current);
           setStatus("authenticated");
@@ -75,10 +146,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [loadUser]);
+  }, [clearLocalSession, endSession, loadUser]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      clearSessionIdleState();
       queryClient.clear();
       setUser(null);
       setStatus("anonymous");
@@ -86,30 +158,102 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, [queryClient]);
 
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== SESSION_ENDED_KEY || !event.newValue) return;
+      const ended = parseSessionEnded(event.newValue);
+      clearSessionIdleState();
+      if (ended?.message) setSessionNotice(ended.message);
+      queryClient.clear();
+      setAccessToken(null);
+      setUser(null);
+      setStatus("anonymous");
+    };
+
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [queryClient]);
+
+  useEffect(() => {
+    if (status !== "authenticated") return;
+
+    idleLogoutRef.current = false;
+    const mountedAt = Date.now();
+    lastActivityRef.current = mountedAt;
+    lastPersistRef.current = mountedAt;
+    markSessionActivity(mountedAt);
+
+    const timeoutMs = () => getSessionIdleTimeoutMinutes() * 60_000;
+    const lastActivity = () => Math.max(lastActivityRef.current, getLastActivityAt() ?? 0);
+
+    const expire = async () => {
+      if (idleLogoutRef.current) return;
+      idleLogoutRef.current = true;
+      const minutes = getSessionIdleTimeoutMinutes();
+      await endSession(`You were signed out after ${minutes} minutes of inactivity.`);
+    };
+
+    const checkIdle = () => {
+      const now = Date.now();
+      if (now - lastActivity() >= timeoutMs()) void expire();
+    };
+
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastActivity() >= timeoutMs()) {
+        void expire();
+        return;
+      }
+      lastActivityRef.current = now;
+      if (now - lastPersistRef.current >= 2_000) {
+        markSessionActivity(now);
+        lastPersistRef.current = now;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") onActivity();
+      else checkIdle();
+    };
+
+    const activityEvents = ["pointerdown", "pointermove", "keydown", "wheel", "scroll"];
+    for (const eventName of activityEvents) {
+      window.addEventListener(eventName, onActivity, { passive: true, capture: true });
+    }
+    window.addEventListener("focus", onActivity);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    const timer = window.setInterval(checkIdle, 30_000);
+    checkIdle();
+
+    return () => {
+      for (const eventName of activityEvents) {
+        window.removeEventListener(eventName, onActivity, { capture: true });
+      }
+      window.removeEventListener("focus", onActivity);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.clearInterval(timer);
+    };
+  }, [status, endSession]);
+
   const applySession = useCallback((session: LoginResponse) => {
     setAccessToken(session.accessToken);
     setUser(session.user);
     setStatus("authenticated");
+    setSessionIdleTimeoutMinutes(session.idleTimeoutMinutes);
+    markSessionActivity();
+    clearSessionEndedMarker();
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const response = await api.post<SingleResponse<LoginResult>>("/auth/login", { email, password }, undefined);
-    if ("mfaRequired" in response.data) return response.data;
-    applySession(response.data);
-    return response.data;
-  }, [applySession]);
-
-  const logout = useCallback(async () => {
-    try {
-      await api.post("/auth/logout");
-    } catch {
-      // The local session is cleared regardless of the network result.
-    }
-    queryClient.clear();
-    setAccessToken(null);
-    setUser(null);
-    setStatus("anonymous");
-  }, [queryClient]);
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const response = await api.post<SingleResponse<LoginResult>>("/auth/login", { email, password }, undefined);
+      if ("mfaRequired" in response.data) return response.data;
+      applySession(response.data);
+      return response.data;
+    },
+    [applySession],
+  );
 
   const refreshUser = useCallback(async () => {
     try {

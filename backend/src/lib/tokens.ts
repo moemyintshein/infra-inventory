@@ -8,6 +8,8 @@ export interface AccessTokenPayload {
   permissions: string[];
   tokenVersion: number;
   mustChangePassword: boolean;
+  /** Browser session id (refresh-token family) used for idle-timeout tracking. */
+  sid?: string;
   typ: "access";
   iss: string;
   iat: number;

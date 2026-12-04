@@ -14,6 +14,13 @@ import { FilterSelect, NativeSelect } from "@/components/ui/select";
 
 type AnyRecord = Record<string, unknown>;
 
+function integrationConfigText(integration: IntegrationRow | null): string {
+  if (!integration?.config) return "";
+  const config = { ...integration.config };
+  delete config.skipTlsVerify;
+  return Object.keys(config).length > 0 ? JSON.stringify(config, null, 2) : "";
+}
+
 interface JobRow {
   id: string;
   source: string;
@@ -132,6 +139,7 @@ export function DiscoveryPage() {
   const [detail, setDetail] = useState<string | null>(null);
   const [summaryId, setSummaryId] = useState<string | null>(null);
   const [integrationModal, setIntegrationModal] = useState(false);
+  const [editingIntegration, setEditingIntegration] = useState<IntegrationRow | null>(null);
   const [credentialModal, setCredentialModal] = useState(false);
   const [editingCredential, setEditingCredential] = useState<CredentialRow | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -184,13 +192,16 @@ export function DiscoveryPage() {
     if (summaryId) void queryClient.invalidateQueries({ queryKey: ["integration-summary", summaryId] });
   }, [jobStatus, queryClient, summaryId]);
 
-  const createIntegration = async (event: React.FormEvent<HTMLFormElement>) => {
+  const saveIntegration = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
-    const skipTlsVerify = checkboxValue(event.currentTarget, "skipTlsVerify");
-    const payload = formToPayload(event.currentTarget);
+    const form = event.currentTarget;
+    const skipTlsVerify = checkboxValue(form, "skipTlsVerify");
+    const isEnabled = checkboxValue(form, "isEnabled");
+    const payload = formToPayload(form);
     delete payload.skipTlsVerify;
-    payload.isEnabled = true;
+    delete payload.isEnabled;
+    if (editingIntegration) delete payload.type;
     let config: Record<string, unknown> = {};
     if (typeof payload.config === "string") {
       const configText = payload.config.trim();
@@ -203,14 +214,25 @@ export function DiscoveryPage() {
         }
       }
     }
-    payload.config = { ...config, ...(skipTlsVerify ? { skipTlsVerify: true } : {}) };
+    delete config.skipTlsVerify;
+    payload.config = { ...config, skipTlsVerify };
+    payload.isEnabled = isEnabled;
     try {
-      await api.post("/integrations", payload);
-      toast.success("Integration created");
-      await queryClient.invalidateQueries({ queryKey: ["integrations"] });
+      if (editingIntegration) {
+        await api.patch(`/integrations/${editingIntegration.id}`, payload);
+        toast.success("Integration updated");
+      } else {
+        await api.post("/integrations", payload);
+        toast.success("Integration created");
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["integrations"] }),
+        queryClient.invalidateQueries({ queryKey: ["credentials"] }),
+      ]);
       setIntegrationModal(false);
+      setEditingIntegration(null);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to create the integration");
+      setError(caught instanceof Error ? caught.message : editingIntegration ? "Unable to update the integration" : "Unable to create the integration");
     }
   };
 
@@ -226,7 +248,7 @@ export function DiscoveryPage() {
     }
   };
 
-  const createCredential = async (event: React.FormEvent<HTMLFormElement>) => {
+  const saveCredential = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
     try {
@@ -245,6 +267,22 @@ export function DiscoveryPage() {
       setEditingCredential(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to store the credential");
+    }
+  };
+
+  const deleteCredential = async (credential: CredentialRow) => {
+    const usage = credential._count?.integrations ?? 0;
+    const detail = usage > 0 ? ` It is used by ${usage} integration(s); detach it there first.` : "";
+    if (!window.confirm(`Delete credential "${credential.name}"?${detail}`)) return;
+    try {
+      await api.delete(`/integrations/credentials/${credential.id}`);
+      toast.success("Credential deleted");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["credentials"] }),
+        queryClient.invalidateQueries({ queryKey: ["integrations"] }),
+      ]);
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "Unable to delete the credential");
     }
   };
 
@@ -322,7 +360,10 @@ export function DiscoveryPage() {
     try {
       await api.delete(`/integrations/${integration.id}`);
       toast.success("Integration removed");
-      await queryClient.invalidateQueries({ queryKey: ["integrations"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["integrations"] }),
+        queryClient.invalidateQueries({ queryKey: ["credentials"] }),
+      ]);
     } catch (error) {
       toast.error((error as Error).message);
     }
@@ -363,7 +404,7 @@ export function DiscoveryPage() {
               <Button variant="outline" size="sm" onClick={() => { setError(null); setEditingCredential(null); setCredentialModal(true); }}>
                 <KeyRound className="h-3.5 w-3.5" /> Credential
               </Button>
-              <Button variant="primary" size="sm" onClick={() => { setError(null); setIntegrationModal(true); }}>
+              <Button variant="primary" size="sm" onClick={() => { setError(null); setEditingIntegration(null); setIntegrationModal(true); }}>
                 <Plus className="h-3.5 w-3.5" /> New integration
               </Button>
             </>
@@ -442,6 +483,18 @@ export function DiscoveryPage() {
                     {hasPermission("integration:write") ? (
                       <>
                         <Button variant="ghost" size="xs" onClick={() => void testIntegration(integration)}>Test</Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Edit integration"
+                          onClick={() => {
+                            setError(null);
+                            setEditingIntegration(integration);
+                            setIntegrationModal(true);
+                          }}
+                        >
+                          <Pencil className="h-3 w-3 text-slate-400" />
+                        </Button>
                         <Button variant="ghost" size="icon-sm" onClick={() => void deleteIntegration(integration)} aria-label="Delete integration">
                           <Trash2 className="h-3 w-3 text-slate-400" />
                         </Button>
@@ -468,17 +521,28 @@ export function DiscoveryPage() {
                 <div className="flex items-center gap-1.5">
                   <StatusBadge status="active" label="Encrypted" />
                   {hasPermission("integration:write") ? (
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Edit credential"
-                      onClick={() => {
-                        setEditingCredential(credential);
-                        setCredentialModal(true);
-                      }}
-                    >
-                      <Pencil className="h-3 w-3 text-slate-400" />
-                    </Button>
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Edit credential"
+                        onClick={() => {
+                          setError(null);
+                          setEditingCredential(credential);
+                          setCredentialModal(true);
+                        }}
+                      >
+                        <Pencil className="h-3 w-3 text-slate-400" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Delete credential"
+                        onClick={() => void deleteCredential(credential)}
+                      >
+                        <Trash2 className="h-3 w-3 text-slate-400" />
+                      </Button>
+                    </>
                   ) : null}
                 </div>
               </li>
@@ -710,26 +774,64 @@ export function DiscoveryPage() {
         ) : null}
       </Modal>
 
-      <Modal open={integrationModal} onOpenChange={setIntegrationModal} title="New integration" description="Endpoint configuration only; credentials are stored separately and encrypted." footer={<><Button variant="outline" onClick={() => setIntegrationModal(false)}>Cancel</Button><Button variant="primary" type="submit" form="integration-form">Create integration</Button></>}>
-        <form id="integration-form" onSubmit={(event) => void createIntegration(event)} className="space-y-3">
+      <Modal
+        open={integrationModal}
+        onOpenChange={(open) => {
+          setIntegrationModal(open);
+          if (!open) setEditingIntegration(null);
+        }}
+        title={editingIntegration ? `Edit ${editingIntegration.name}` : "New integration"}
+        description={
+          editingIntegration
+            ? "Update the endpoint, provider settings or attached credential. Discovery history is preserved."
+            : "Endpoint configuration only; credentials are stored separately and encrypted."
+        }
+        footer={
+          <>
+            <Button variant="outline" onClick={() => { setIntegrationModal(false); setEditingIntegration(null); }}>Cancel</Button>
+            <Button variant="primary" type="submit" form="integration-form">
+              {editingIntegration ? "Save changes" : "Create integration"}
+            </Button>
+          </>
+        }
+      >
+        <form
+          key={editingIntegration?.id ?? "new"}
+          id="integration-form"
+          onSubmit={(event) => void saveIntegration(event)}
+          className="space-y-3"
+        >
           {error ? <p className="rounded bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p> : null}
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Name" required><Input name="name" required placeholder="vcenter-prod" /></Field>
-            <Field label="Type" required>
-              <NativeSelect name="type" defaultValue="vmware">
+            <Field label="Name" required><Input name="name" required defaultValue={editingIntegration?.name ?? ""} placeholder="vcenter-prod" /></Field>
+            <Field
+              label="Type"
+              required
+              hint={editingIntegration ? "The provider type cannot be changed after creation." : undefined}
+            >
+              <NativeSelect name="type" defaultValue={editingIntegration?.type ?? "vmware"} disabled={Boolean(editingIntegration)}>
                 {["vmware", "ansible", "storage_powerstore", "storage_unity", "storage_powerprotect", "network", "kubernetes", "device_import"].map((value) => (
                   <option key={value} value={value}>{humanize(value)}</option>
                 ))}
               </NativeSelect>
             </Field>
-            <Field label="Endpoint" className="sm:col-span-2"><Input name="endpoint" type="url" placeholder="https://vcenter.example.com" /></Field>
-            <Field label="Vendor"><Input name="vendor" placeholder="Broadcom" /></Field>
-            <Field label="Schedule (cron)"><Input name="schedule" placeholder="0 2 * * *" /></Field>
+            <Field label="Endpoint" className="sm:col-span-2"><Input name="endpoint" type="url" defaultValue={editingIntegration?.endpoint ?? ""} placeholder="https://vcenter.example.com" /></Field>
+            <Field label="Vendor"><Input name="vendor" defaultValue={editingIntegration?.vendor ?? ""} placeholder="Broadcom" /></Field>
+            <Field label="Schedule (cron)"><Input name="schedule" defaultValue={editingIntegration?.schedule ?? ""} placeholder="0 2 * * *" /></Field>
             <Field label="Config (JSON)" className="sm:col-span-2" hint="Provider settings. Kubernetes: clusterName, namespaceAllowlist, caPem, maxObjects">
-              <Textarea name="config" rows={4} placeholder={'{\n  "hosts": [{ "hostname": "srv-01.example.com" }]\n}'} />
+              <Textarea name="config" rows={4} defaultValue={integrationConfigText(editingIntegration)} placeholder={'{\n  "hosts": [{ "hostname": "srv-01.example.com" }]\n}'} />
             </Field>
             <label className="flex items-start gap-2 text-xs text-slate-600 sm:col-span-2">
-              <input type="checkbox" name="skipTlsVerify" className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300" />
+              <input type="checkbox" name="isEnabled" defaultChecked={editingIntegration ? editingIntegration.isEnabled : true} className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300" />
+              <span>
+                Integration enabled
+                <span className="block text-[11px] text-slate-400">
+                  Disabled integrations stay configured but are skipped by discovery schedules.
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-xs text-slate-600 sm:col-span-2">
+              <input type="checkbox" name="skipTlsVerify" defaultChecked={Boolean(editingIntegration?.config?.skipTlsVerify)} className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300" />
               <span>
                 Skip TLS certificate verification for this integration
                 <span className="block text-[11px] text-amber-700">
@@ -738,7 +840,7 @@ export function DiscoveryPage() {
               </span>
             </label>
             <Field label="Credential" className="sm:col-span-2">
-              <NativeSelect name="credentialId" defaultValue="">
+              <NativeSelect key={`credential-${credentials.data?.data.length ?? 0}`} name="credentialId" defaultValue={editingIntegration?.credential?.id ?? ""}>
                 <option value="">No credential</option>
                 {(credentials.data?.data ?? []).map((credential) => <option key={credential.id} value={credential.id}>{credential.name}</option>)}
               </NativeSelect>
@@ -767,7 +869,7 @@ export function DiscoveryPage() {
         <form
           key={editingCredential?.id ?? "new"}
           id="credential-form"
-          onSubmit={(event) => void createCredential(event)}
+          onSubmit={(event) => void saveCredential(event)}
           className="space-y-3"
         >
           {error ? <p className="rounded bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p> : null}

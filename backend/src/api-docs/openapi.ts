@@ -438,6 +438,7 @@ export const openApiDocument = {
                         user: { $ref: "#/components/schemas/SessionUser" },
                         accessToken: { type: "string" },
                         expiresIn: { type: "integer" },
+                        idleTimeoutMinutes: { type: "integer" },
                       },
                     },
                   },

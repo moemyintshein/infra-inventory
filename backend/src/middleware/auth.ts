@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { ForbiddenError, UnauthorizedError } from "../lib/errors";
 import { verifyAccessToken } from "../lib/tokens";
-import { isTokenVersionRevoked } from "../lib/redis";
+import { isTokenVersionRevoked, touchSessionActivity } from "../lib/redis";
 import type { AuthUser } from "../types/express";
 
 function unauthorized(message: string): UnauthorizedError {
@@ -26,6 +26,8 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     if (await isTokenVersionRevoked(payload.sub, payload.tokenVersion)) {
       throw unauthorized("Your session has been revoked. Please sign in again.");
     }
+
+    if (payload.sid) await touchSessionActivity(payload.sid);
 
     req.user = {
       id: payload.sub,

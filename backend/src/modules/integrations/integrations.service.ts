@@ -231,6 +231,22 @@ export async function updateIntegration(id: string, input: Record<string, unknow
   const existing = await prisma.integration.findFirst({ where: { id, deletedAt: null } });
   if (!existing) throw new NotFoundError("Integration");
 
+  if (input.type !== undefined && input.type !== existing.type) {
+    throw new BadRequestError("The integration type cannot be changed after creation");
+  }
+
+  if (input.name !== undefined && input.name !== existing.name) {
+    const duplicate = await prisma.integration.findFirst({
+      where: { name: input.name as string, deletedAt: null, NOT: { id } },
+    });
+    if (duplicate) throw new ConflictError("An integration with this name already exists");
+  }
+
+  if (input.credentialId) {
+    const credential = await prisma.credentialReference.findUnique({ where: { id: input.credentialId as string } });
+    if (!credential) throw new BadRequestError("The selected credential does not exist");
+  }
+
   const integration = await prisma.integration.update({
     where: { id },
     data: {
@@ -251,7 +267,7 @@ export async function updateIntegration(id: string, input: Record<string, unknow
 export async function deleteIntegration(id: string, actor: AuditActor, req: Request) {
   const existing = await prisma.integration.findFirst({ where: { id, deletedAt: null } });
   if (!existing) throw new NotFoundError("Integration");
-  await prisma.integration.update({ where: { id }, data: { deletedAt: new Date(), isEnabled: false } });
+  await prisma.integration.update({ where: { id }, data: { deletedAt: new Date(), isEnabled: false, credentialId: null } });
   await recordAudit({ action: "integration.deleted", entityType: "integration", entityId: id, changes: { name: existing.name }, actor, req });
 }
 

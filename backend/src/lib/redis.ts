@@ -65,6 +65,37 @@ export function revokedKey(userId: string): string {
   return `${env.QUEUE_PREFIX}:auth:revoked:${userId}`;
 }
 
+export function sessionActivityKey(sessionId: string): string {
+  return `${env.QUEUE_PREFIX}:auth:session:${sessionId}`;
+}
+
+/** Records activity for a browser session so refresh-token rotation can enforce an idle timeout. */
+export async function touchSessionActivity(sessionId: string): Promise<void> {
+  await redisSetEx(
+    sessionActivityKey(sessionId),
+    env.JWT_REFRESH_TTL_DAYS * 24 * 60 * 60,
+    String(Date.now()),
+  );
+}
+
+export async function getSessionLastActivity(sessionId: string): Promise<number | null> {
+  const value = await redisGet(sessionActivityKey(sessionId));
+  if (value === null) return null;
+  const timestamp = Number(value);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+/** Removes the activity marker, e.g. after signing out or in tests. */
+export async function clearSessionActivity(sessionId: string): Promise<void> {
+  try {
+    const redis = getRedis();
+    if (redis.status === "wait") await redis.connect();
+    await redis.del(sessionActivityKey(sessionId));
+  } catch {
+    // Best effort; a stale marker only delays idle expiry.
+  }
+}
+
 /** Records the lowest token version that is still accepted for a user. */
 export async function revokeUserTokens(userId: string, tokenVersion: number): Promise<void> {
   await redisSetEx(revokedKey(userId), 60 * 60 * 24, String(tokenVersion));

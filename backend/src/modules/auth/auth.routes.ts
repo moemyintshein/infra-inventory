@@ -43,7 +43,12 @@ authRouter.post(
       return;
     }
     setRefreshCookie(res, result.refreshToken, result.refreshMaxAgeMs);
-    sendData(res, { user: result.user, accessToken: result.accessToken, expiresIn: result.expiresIn });
+    sendData(res, {
+      user: result.user,
+      accessToken: result.accessToken,
+      expiresIn: result.expiresIn,
+      idleTimeoutMinutes: result.idleTimeoutMinutes,
+    });
   }),
 );
 
@@ -60,7 +65,12 @@ authRouter.post(
     const body = req.validatedBody as { challengeToken: string; code: string };
     const result = await verifyMfaChallenge(body.challengeToken, body.code, req);
     setRefreshCookie(res, result.refreshToken, result.refreshMaxAgeMs);
-    sendData(res, { user: result.user, accessToken: result.accessToken, expiresIn: result.expiresIn });
+    sendData(res, {
+      user: result.user,
+      accessToken: result.accessToken,
+      expiresIn: result.expiresIn,
+      idleTimeoutMinutes: result.idleTimeoutMinutes,
+    });
   }),
 );
 
@@ -72,7 +82,12 @@ authRouter.post(
     const body = req.validatedBody as { challengeToken: string; code: string };
     const result = await verifyMfaChallenge(body.challengeToken, body.code, req, true);
     setRefreshCookie(res, result.refreshToken, result.refreshMaxAgeMs);
-    sendData(res, { user: result.user, accessToken: result.accessToken, expiresIn: result.expiresIn });
+    sendData(res, {
+      user: result.user,
+      accessToken: result.accessToken,
+      expiresIn: result.expiresIn,
+      idleTimeoutMinutes: result.idleTimeoutMinutes,
+    });
   }),
 );
 
@@ -97,6 +112,7 @@ authRouter.post(
       user: result.user,
       accessToken: result.accessToken,
       expiresIn: result.expiresIn,
+      idleTimeoutMinutes: result.idleTimeoutMinutes,
       recoveryCodes: result.recoveryCodes,
     });
   }),
@@ -150,7 +166,12 @@ authRouter.post(
     }
     const result = await rotateRefreshToken(token, req);
     setRefreshCookie(res, result.refreshToken, result.refreshMaxAgeMs);
-    sendData(res, { user: result.user, accessToken: result.accessToken, expiresIn: result.expiresIn });
+    sendData(res, {
+      user: result.user,
+      accessToken: result.accessToken,
+      expiresIn: result.expiresIn,
+      idleTimeoutMinutes: result.idleTimeoutMinutes,
+    });
   }),
 );
 

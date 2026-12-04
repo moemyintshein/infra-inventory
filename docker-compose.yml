@@ -126,7 +126,7 @@ services:
       - "${VCENTER_HOSTNAME:-vcenter.example.com}:${VCENTER_IP:-127.0.0.1}"
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
       postgres:
         condition: service_healthy
       redis:
