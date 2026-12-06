@@ -5,6 +5,7 @@ import { prisma } from "../../lib/prisma";
 import { BadRequestError, ConflictError, NotFoundError } from "../../lib/errors";
 import { recordAudit, diffFields, type AuditActor } from "../../lib/audit";
 import { buildOrderBy, contains, type OrderBy } from "../../lib/query";
+import { tagsForEntities, type TagSummary } from "../tags/tags.service";
 
 const applicationInclude = {
   environment: true,
@@ -31,7 +32,9 @@ const applicationInclude = {
   _count: { select: { servers: true } },
 } satisfies Prisma.ApplicationInclude;
 
-export type ApplicationDetail = Prisma.ApplicationGetPayload<{ include: typeof applicationInclude }>;
+export type ApplicationDetail = Prisma.ApplicationGetPayload<{ include: typeof applicationInclude }> & {
+  tags: TagSummary[];
+};
 
 const SORTABLE = ["name", "code", "status", "criticality", "createdAt", "updatedAt"];
 
@@ -83,13 +86,18 @@ export async function listApplications(filters: ApplicationFilters): Promise<{ i
     }),
   ]);
 
-  return { items, meta: buildMeta(total, filters.page, filters.pageSize) };
+  const tagMap = await tagsForEntities("application", items.map((item) => item.id));
+  return {
+    items: items.map((item) => ({ ...item, tags: tagMap.get(item.id) ?? [] })),
+    meta: buildMeta(total, filters.page, filters.pageSize),
+  };
 }
 
 export async function getApplication(id: string): Promise<ApplicationDetail> {
   const application = await prisma.application.findFirst({ where: { id, deletedAt: null }, include: applicationInclude });
   if (!application) throw new NotFoundError("Application");
-  return application;
+  const tagMap = await tagsForEntities("application", [application.id]);
+  return { ...application, tags: tagMap.get(application.id) ?? [] };
 }
 
 const AUDITED_FIELDS = [

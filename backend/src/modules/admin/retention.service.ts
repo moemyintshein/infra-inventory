@@ -157,6 +157,9 @@ export async function purgeRetention(input: {
   for (const asset of assets) {
     try {
       await prisma.$transaction(async (tx) => {
+        // Tag assignments are polymorphic and have no database foreign key to
+        // assets, so they must be removed explicitly before a hard purge.
+        await tx.tagAssignment.deleteMany({ where: { entityType: "asset", entityId: asset.id } });
         await tx.asset.delete({ where: { id: asset.id } });
         await recordAudit({
           action: "asset.purged",

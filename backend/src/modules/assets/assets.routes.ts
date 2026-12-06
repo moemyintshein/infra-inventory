@@ -18,6 +18,8 @@ import {
   restoreAsset,
   updateAsset,
 } from "./assets.service";
+import { getAssetCustomFields, setAssetCustomFields } from "../custom-fields/custom-fields.service";
+import { customFieldValuesSchema } from "@infravault/shared";
 
 export const assetsRouter = Router();
 
@@ -37,6 +39,8 @@ const assetQuerySchema = z.object({
   archived: z.enum(["true", "false", "all"]).optional(),
   unowned: z.enum(["true", "false"]).optional(),
   staleDays: z.coerce.number().int().min(1).max(3650).optional(),
+  tags: z.string().trim().max(1000).optional(),
+  tagMode: z.enum(["any", "all"]).optional(),
 });
 
 function actor(req: import("express").Request) {
@@ -65,6 +69,8 @@ assetsRouter.get(
       archived: q.archived === "all" ? undefined : q.archived === undefined ? false : q.archived === "true",
       unowned: q.unowned === "true",
       staleDays: q.staleDays,
+      tagIds: q.tags?.split(",").map((tag) => tag.trim()).filter(Boolean),
+      tagMode: q.tagMode,
     });
     sendPaginated(res, result.items, result.meta);
   }),
@@ -105,6 +111,34 @@ assetsRouter.get(
     const q = req.validatedQuery as { page: number; pageSize: number };
     const result = await listAssetAudit((req.validatedParams as { id: string }).id, q.page, q.pageSize);
     sendPaginated(res, result.items, result.meta);
+  }),
+);
+
+assetsRouter.get(
+  "/:id/custom-fields",
+  requirePermission("asset:read"),
+  validate(idParamSchema, "params"),
+  asyncHandler(async (req, res) => {
+    sendData(res, await getAssetCustomFields((req.validatedParams as { id: string }).id));
+  }),
+);
+
+assetsRouter.put(
+  "/:id/custom-fields",
+  requirePermission("asset:write"),
+  validate(idParamSchema, "params"),
+  validate(customFieldValuesSchema),
+  asyncHandler(async (req, res) => {
+    const body = req.validatedBody as { values: Record<string, unknown> };
+    sendData(
+      res,
+      await setAssetCustomFields(
+        (req.validatedParams as { id: string }).id,
+        body.values,
+        actor(req),
+        req,
+      ),
+    );
   }),
 );
 
@@ -174,8 +208,19 @@ assetsRouter.post(
   asyncHandler(async (req, res) => {
     const body = req.validatedBody as {
       ids: string[];
-      action: "archive" | "restore" | "delete" | "setStatus" | "setEnvironment" | "setLocation";
+      action:
+        | "archive"
+        | "restore"
+        | "delete"
+        | "setStatus"
+        | "setEnvironment"
+        | "setLocation"
+        | "setOwner"
+        | "clearOwner"
+        | "addTags"
+        | "removeTags";
       value?: string;
+      tagIds?: string[];
     };
     if (body.action === "delete" && !req.user!.permissions.includes("asset:delete")) {
       throw new ForbiddenError("You do not have permission to delete assets");

@@ -391,13 +391,61 @@ export async function deleteAsset(id: string, actor: AuditActor, req: Request) {
 export async function bulkUpdateAssets(
   input: {
     ids: string[];
-    action: "archive" | "restore" | "delete" | "setStatus" | "setEnvironment" | "setLocation";
+    action:
+      | "archive"
+      | "restore"
+      | "delete"
+      | "setStatus"
+      | "setEnvironment"
+      | "setLocation"
+      | "setOwner"
+      | "clearOwner"
+      | "addTags"
+      | "removeTags";
     value?: string;
+    tagIds?: string[];
   },
   actor: AuditActor,
   req: Request,
 ): Promise<{ affected: number }> {
   const where = { id: { in: input.ids }, deletedAt: null };
+
+  if (input.action === "addTags" || input.action === "removeTags") {
+    const tagIds = [...new Set(input.tagIds ?? [])];
+    if (tagIds.length === 0) throw new BadRequestError("Select at least one tag");
+    const tags = await prisma.tag.findMany({ where: { id: { in: tagIds } }, select: { id: true } });
+    if (tags.length !== tagIds.length) throw new BadRequestError("One or more tags no longer exist");
+
+    const affected = await prisma.$transaction(async (tx) => {
+      const assets = await tx.asset.findMany({ where, select: { id: true } });
+      const assetIds = assets.map((asset) => asset.id);
+      if (assetIds.length === 0) return 0;
+
+      if (input.action === "addTags") {
+        await tx.tagAssignment.createMany({
+          data: assetIds.flatMap((entityId) =>
+            tagIds.map((tagId) => ({ tagId, entityType: "asset" as const, entityId, assignedById: actor.id })),
+          ),
+          skipDuplicates: true,
+        });
+      } else {
+        await tx.tagAssignment.deleteMany({
+          where: { entityType: "asset", entityId: { in: assetIds }, tagId: { in: tagIds } },
+        });
+      }
+      await recordAudit({
+        action: `asset.bulk_${input.action}`,
+        entityType: "asset",
+        entityId: null,
+        changes: { count: assetIds.length, ids: assetIds, tagIds },
+        actor,
+        req,
+        tx,
+      });
+      return assetIds.length;
+    });
+    return { affected };
+  }
 
   if (input.action === "delete") {
     const affected = await prisma.$transaction(async (tx) => {
@@ -446,6 +494,13 @@ export async function bulkUpdateAssets(
     case "setLocation":
       if (!input.value) throw new BadRequestError("A location is required");
       data = { ...data, locationId: input.value };
+      break;
+    case "setOwner":
+      if (!input.value?.trim()) throw new BadRequestError("An owner name is required");
+      data = { ...data, ownerName: input.value.trim() };
+      break;
+    case "clearOwner":
+      data = { ...data, ownerName: null, ownerEmail: null, ownerPhone: null };
       break;
   }
 

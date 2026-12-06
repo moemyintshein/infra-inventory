@@ -33,7 +33,7 @@ Infra Inventory System centralises infrastructure inventory and operational know
 | **Kubernetes** | Read-only clusters, namespaces, nodes, workloads, pods, services, ingress and persistent storage with service-account discovery |
 | **Storage** | Dell PowerStore / Unity / PowerProtect and generic SAN/NAS, pools, volumes, LUNs, host mappings, capacity snapshots |
 | **Network** | Devices, interfaces, VLANs, subnets (CIDR-validated) and IPAM with duplicate-assignment protection |
-| **CMDB** | Directed relationships, React Flow topology, upstream/downstream impact analysis, verified vs inferred links |
+| **CMDB** | Directed relationships, React Flow topology, upstream/downstream impact analysis, verified vs inferred links, tags, custom fields and saved asset views |
 | **Discovery** | Queue/worker execution, dry-run preview, manual-field protection, VMware, Ansible/AWX, Dell storage, SNMP/REST network providers, cron schedules, and asset-backed VMware/storage hierarchies |
 | **Knowledge** | Markdown documentation with version history, tags, asset linking and attachments |
 | **Operations** | Maintenance records, reports (CSV/XLSX), import wizard with preview, audit logs |

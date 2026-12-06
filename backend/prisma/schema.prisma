@@ -372,6 +372,9 @@ model User {
   assetsCreated        Asset[]                @relation("AssetCreatedBy")
   assetsUpdated        Asset[]                @relation("AssetUpdatedBy")
   relationshipsCreated AssetRelationship[]    @relation("RelationshipCreatedBy")
+  tagAssignments       TagAssignment[]
+  savedViews           SavedView[]
+  assetAttachments     AssetAttachment[]
 
   @@index([deletedAt])
   @@index([authSource])
@@ -555,6 +558,7 @@ model AssetType {
   updatedAt   DateTime      @updatedAt @map("updated_at")
 
   assets Asset[]
+  customFields CustomFieldDefinition[]
 
   @@map("asset_types")
 }
@@ -720,6 +724,8 @@ model Asset {
   documents         Document[]
   maintenanceRecords MaintenanceRecord[]
   discoveryResults  DiscoveryResult[]
+  customFieldValues CustomFieldValue[]
+  attachments       AssetAttachment[]
 
   @@index([hostname])
   @@index([assetTag])
@@ -1895,6 +1901,143 @@ model CapacitySnapshot {
 
   @@index([entityType, entityId, capturedAt])
   @@map("capacity_snapshots")
+}
+
+// ---------------------------------------------------------------------------
+// Tags, custom fields, saved views and attachments
+// ---------------------------------------------------------------------------
+
+enum TagEntityType {
+  asset
+  application
+  document
+  service
+}
+
+model Tag {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  name        String   @unique @db.VarChar(60)
+  slug        String   @unique @db.VarChar(80)
+  color       String?  @db.VarChar(20)
+  description String?  @db.VarChar(250)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  assignments TagAssignment[]
+
+  @@map("tags")
+}
+
+model TagAssignment {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  tagId        String        @map("tag_id") @db.Uuid
+  entityType   TagEntityType @map("entity_type")
+  entityId     String        @map("entity_id") @db.Uuid
+  assignedById String?       @map("assigned_by_id") @db.Uuid
+  assignedAt   DateTime      @default(now()) @map("assigned_at")
+
+  tag        Tag   @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  assignedBy User? @relation(fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@unique([tagId, entityType, entityId])
+  @@index([entityType, entityId])
+  @@index([tagId])
+  @@map("tag_assignments")
+}
+
+enum CustomFieldType {
+  text
+  textarea
+  number
+  date
+  boolean
+  select
+  multi_select
+  url
+  email
+}
+
+model CustomFieldDefinition {
+  id           String          @id @default(uuid(7)) @db.Uuid
+  key          String          @unique @db.VarChar(50)
+  label        String          @db.VarChar(100)
+  description  String?         @db.VarChar(500)
+  fieldType    CustomFieldType @map("field_type")
+  assetTypeId  String?         @map("asset_type_id") @db.Uuid
+  options      Json?
+  isRequired   Boolean         @default(false) @map("is_required")
+  isSearchable Boolean         @default(true) @map("is_searchable")
+  showInList   Boolean         @default(false) @map("show_in_list")
+  sortOrder    Int             @default(0) @map("sort_order")
+  isActive     Boolean         @default(true) @map("is_active")
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+
+  assetType AssetType?         @relation(fields: [assetTypeId], references: [id], onDelete: Cascade)
+  values    CustomFieldValue[]
+
+  @@index([assetTypeId, sortOrder])
+  @@map("custom_field_definitions")
+}
+
+model CustomFieldValue {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  definitionId String    @map("definition_id") @db.Uuid
+  assetId      String    @map("asset_id") @db.Uuid
+  valueText    String?   @map("value_text") @db.VarChar(2000)
+  valueNumber  Float?    @map("value_number")
+  valueDate    DateTime? @map("value_date") @db.Date
+  valueBoolean Boolean?  @map("value_boolean")
+  valueArray   String[]  @default([]) @map("value_array")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  definition CustomFieldDefinition @relation(fields: [definitionId], references: [id], onDelete: Cascade)
+  asset      Asset                 @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([definitionId, assetId])
+  @@index([definitionId, valueText])
+  @@index([definitionId, valueNumber])
+  @@index([definitionId, valueDate])
+  @@index([definitionId, valueBoolean])
+  @@map("custom_field_values")
+}
+
+model SavedView {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  scope     String   @db.VarChar(40)
+  name      String   @db.VarChar(100)
+  filters   Json
+  sort      String?  @db.VarChar(100)
+  columns   Json?
+  isShared  Boolean  @default(false) @map("is_shared")
+  isDefault Boolean  @default(false) @map("is_default")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, scope, name])
+  @@index([scope, isShared])
+  @@map("saved_views")
+}
+
+model AssetAttachment {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  assetId      String    @map("asset_id") @db.Uuid
+  filename     String    @db.VarChar(255)
+  mimeType     String    @map("mime_type") @db.VarChar(150)
+  sizeBytes    Int       @map("size_bytes")
+  storagePath  String    @map("storage_path") @db.VarChar(500)
+  uploadedById String?   @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at")
+  deletedAt    DateTime? @map("deleted_at")
+
+  asset      Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  uploadedBy User? @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([assetId])
+  @@map("asset_attachments")
 }
 
 model Notification {

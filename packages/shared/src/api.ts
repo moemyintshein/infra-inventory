@@ -42,8 +42,20 @@ export const bulkIdsSchema = z.object({
 });
 
 export const bulkAssetActionSchema = bulkIdsSchema.extend({
-  action: z.enum(["archive", "restore", "delete", "setStatus", "setEnvironment", "setLocation"]),
+  action: z.enum([
+    "archive",
+    "restore",
+    "delete",
+    "setStatus",
+    "setEnvironment",
+    "setLocation",
+    "setOwner",
+    "clearOwner",
+    "addTags",
+    "removeTags",
+  ]),
   value: z.string().optional(),
+  tagIds: z.array(z.string().uuid()).max(20).optional(),
 });
 
 /** Parses `filter[field]=value` style query params into a plain object. */

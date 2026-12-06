@@ -3,6 +3,12 @@ import { prisma } from "../../lib/prisma";
 import { buildOrderBy, contains, type OrderBy } from "../../lib/query";
 import type { ListMeta } from "@infravault/shared";
 import { buildMeta } from "@infravault/shared";
+import { tagsForEntities, type TagSummary } from "../tags/tags.service";
+import {
+  customFieldsForAssets,
+  getAssetCustomFields,
+  type CustomFieldEntry,
+} from "../custom-fields/custom-fields.service";
 
 export interface AssetListFilters {
   page: number;
@@ -20,6 +26,8 @@ export interface AssetListFilters {
   archived?: boolean;
   unowned?: boolean;
   staleDays?: number;
+  tagIds?: string[];
+  tagMode?: "any" | "all";
 }
 
 export const assetListInclude = {
@@ -164,8 +172,30 @@ export function buildAssetWhere(filters: AssetListFilters): Prisma.AssetWhereInp
   return where;
 }
 
-export async function listAssets(filters: AssetListFilters): Promise<{ items: AssetListRow[]; meta: ListMeta }> {
+export type AssetWithTags<T> = T & { tags: TagSummary[]; customFields: CustomFieldEntry[] };
+
+async function applyTagFilter(where: Prisma.AssetWhereInput, filters: AssetListFilters): Promise<void> {
+  if (!filters.tagIds?.length) return;
+  const tagIds = [...new Set(filters.tagIds)];
+  const groups = await prisma.tagAssignment.groupBy({
+    by: ["entityId"],
+    where: { entityType: "asset", tagId: { in: tagIds } },
+    _count: { tagId: true },
+  });
+
+  const matchingIds = groups
+    .filter((group) => (filters.tagMode === "all" ? group._count.tagId === tagIds.length : true))
+    .map((group) => group.entityId);
+
+  const existing = Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : [];
+  where.AND = [...existing, { id: { in: matchingIds } }];
+}
+
+export async function listAssets(
+  filters: AssetListFilters,
+): Promise<{ items: Array<AssetWithTags<AssetListRow>>; meta: ListMeta }> {
   const where = buildAssetWhere(filters);
+  await applyTagFilter(where, filters);
   const orderBy: OrderBy = buildOrderBy(filters.sort, SORTABLE, { updatedAt: "desc" });
 
   const [total, items] = await prisma.$transaction([
@@ -179,18 +209,40 @@ export async function listAssets(filters: AssetListFilters): Promise<{ items: As
     }),
   ]);
 
-  return { items, meta: buildMeta(total, filters.page, filters.pageSize) };
+  const ids = items.map((item) => item.id);
+  const [tagMap, customFieldMap] = await Promise.all([
+    tagsForEntities("asset", ids),
+    customFieldsForAssets(ids, { onlyShowInList: true }),
+  ]);
+  const withMetadata = items.map((item) => ({
+    ...item,
+    tags: tagMap.get(item.id) ?? [],
+    customFields: customFieldMap.get(item.id) ?? [],
+  }));
+  return { items: withMetadata, meta: buildMeta(total, filters.page, filters.pageSize) };
 }
 
-export async function findAssetDetail(id: string, includeDeleted = false): Promise<AssetDetail | null> {
-  return prisma.asset.findFirst({
+export async function findAssetDetail(id: string, includeDeleted = false): Promise<AssetWithTags<AssetDetail> | null> {
+  const asset = await prisma.asset.findFirst({
     where: { id, ...(includeDeleted ? {} : { deletedAt: null }) },
     include: assetDetailInclude,
   });
+  if (!asset) return null;
+  const [tagMap, customFields] = await Promise.all([
+    tagsForEntities("asset", [asset.id]),
+    getAssetCustomFields(asset.id),
+  ]);
+  return { ...asset, tags: tagMap.get(asset.id) ?? [], customFields };
 }
 
-export async function findAssetById(id: string) {
-  return prisma.asset.findFirst({ where: { id, deletedAt: null }, include: assetListInclude });
+export async function findAssetById(id: string): Promise<AssetWithTags<AssetListRow> | null> {
+  const asset = await prisma.asset.findFirst({ where: { id, deletedAt: null }, include: assetListInclude });
+  if (!asset) return null;
+  const [tagMap, customFieldMap] = await Promise.all([
+    tagsForEntities("asset", [asset.id]),
+    customFieldsForAssets([asset.id], { onlyShowInList: true }),
+  ]);
+  return { ...asset, tags: tagMap.get(asset.id) ?? [], customFields: customFieldMap.get(asset.id) ?? [] };
 }
 
 export async function findAssetAnyState(id: string) {

@@ -18,6 +18,7 @@ export const MODULES = [
   "relationship",
   "document",
   "maintenance",
+  "tag",
   "discovery",
   "integration",
   "report",
@@ -44,6 +45,7 @@ const INVENTORY_MODULES: ModuleName[] = [
   "relationship",
   "document",
   "maintenance",
+  "tag",
 ];
 
 export const PERMISSIONS = [
@@ -81,7 +83,8 @@ export type PermissionKey =
   | `port:${string}`
   | `relationship:${string}`
   | `document:${string}`
-  | `maintenance:${string}`;
+  | `maintenance:${string}`
+  | `tag:${string}`;
 
 export const ALL_PERMISSION_KEYS: string[] = PERMISSIONS.map((p) => p.key);
 

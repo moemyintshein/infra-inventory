@@ -6,11 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Tags for assets, applications, documents and services, with asset tag
+  filtering and tag columns.
+- Administrator-defined custom fields with typed values, per-asset-type scope,
+  required fields and asset list columns.
+- Saved asset views (private or shared), default views and a visible-column
+  chooser persisted per browser.
+- Bulk edit for status, environment, location, owner and tags.
+- Prometheus metrics for HTTP, queues, discovery and dependencies, plus an
+  optional Prometheus/Grafana compose stack and alert rules.
+- Configurable stale-asset threshold and an opt-in, audited retention purge
+  with preview and typed confirmation.
+- Encrypted, checksummed backups with optional rclone offsite copies and a
+  `backup-verify.sh` restore check into a scratch database.
+
 ### Security
 
 - Browser sessions are signed out after the configurable idle timeout (60
   minutes by default). Idle time is tracked in the browser and enforced again
   when a refresh token is rotated.
+- `/metrics` is disabled unless `METRICS_TOKEN` is set and always returns 404
+  through nginx.
 
 ## [1.0.0] - 2026-12-02
 

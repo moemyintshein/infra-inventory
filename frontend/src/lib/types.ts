@@ -78,6 +78,61 @@ export interface AssetRow {
   [key: string]: unknown;
 }
 
+export interface Tag {
+  id: string;
+  name: string;
+  slug: string;
+  color: string | null;
+  description: string | null;
+  usageCount?: number;
+}
+
+export interface CustomFieldEntry {
+  definitionId: string;
+  key: string;
+  label: string;
+  description: string | null;
+  fieldType: "text" | "textarea" | "number" | "date" | "boolean" | "select" | "multi_select" | "url" | "email";
+  options: string[];
+  isRequired: boolean;
+  showInList: boolean;
+  sortOrder: number;
+  value: string | number | boolean | string[] | null;
+}
+
+export interface CustomFieldDefinition {
+  id: string;
+  key: string;
+  label: string;
+  description: string | null;
+  fieldType: CustomFieldEntry["fieldType"];
+  assetTypeId: string | null;
+  assetType?: { id: string; name: string; category: string } | null;
+  options: string[] | null;
+  isRequired: boolean;
+  isSearchable: boolean;
+  showInList: boolean;
+  sortOrder: number;
+  isActive: boolean;
+  _count?: { values: number };
+}
+
+export interface SavedView {
+  id: string;
+  userId: string;
+  scope: string;
+  name: string;
+  filters: Record<string, unknown>;
+  sort: string | null;
+  columns: string[] | null;
+  isShared: boolean;
+  isDefault: boolean;
+  isOwner: boolean;
+  createdAt: string;
+  updatedAt: string;
+  owner?: { id: string; firstName: string; lastName: string; email: string };
+}
+
 export interface AuditLogRow {
   id: string;
   action: string;

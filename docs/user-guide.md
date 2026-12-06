@@ -42,14 +42,17 @@ The dashboard is computed live from database records and can be filtered by envi
 **Infrastructure → Assets**, or the focused **Servers** / **Virtual Machines** views.
 
 - Search by hostname, asset tag, asset code, asset category, serial number, IP address or owner.
-- Filter by type, environment, location, status and archived state.
-- Sort columns and page through records server-side.
-- Select rows for bulk archive, restore or delete (bulk delete requires `asset:delete`).
+- Filter by type, environment, location, status, archived state and tags.
+- Sort columns, choose visible columns and page through records server-side.
+- Save the current filters, sorting and column selection as a private or shared **view**. Mark one view as your default; shared views are visible to other users but only the owner can change them.
+- Select rows for bulk edit (status, environment, location, owner or tags) plus archive, restore or delete (bulk delete requires `asset:delete`).
 - Export the current filter as CSV or XLSX. Every Inventory page (Servers, Virtual Machines, VMware, Kubernetes, Storage, Network, Applications and Services & Ports) exposes the same export menu, and each tab exports only the active tab and filters.
 
 Creating an asset requires a **hostname** and **asset type**. Duplicate detection uses the administrator-configured strategy (`assetTag`, `serialNumber`, `hostname` or asset tag/serial). A conflict message links to the existing record; restore it or change the identifier.
 
 Each asset can also carry a free-text **Code** (for example `LCS`) and **Category** (for example `Line of Business`). Both are searchable in the Assets list, global search and the VMware Virtual Machines view, so searching `LCS` returns every VM or asset whose code or category contains it. Discovery never overwrites these fields.
+
+**Tags** are cross-cutting labels that can be assigned to assets, applications, documents and services. Use them for ownership boundaries, compliance scope or migration waves, then filter the asset list by one tag. **Custom fields** are administrator-defined metadata scoped to all assets or one asset type. Supported types are text, long text, number, date, boolean, single/multi select, URL and email; a field can be required, searchable, and optionally shown as an asset list column.
 
 Physical servers expose additional hardware fields (form factor, CPU sockets/threads, RAID controller, BIOS, out-of-band management, power state).
 
@@ -57,7 +60,7 @@ Physical servers expose additional hardware fields (form factor, CPU sockets/thr
 
 Twelve tabs give a complete record:
 
-1. **Overview** — identity, placement, ownership, source and timestamps
+1. **Overview** — identity, placement, ownership, tags, custom fields, source and timestamps
 2. **Hardware** — server, hypervisor, VM, storage or network detail
 3. **Operating System** — OS catalogue link and version override
 4. **Network** — interfaces and IP addresses
@@ -188,6 +191,8 @@ Imports are transactional: if any row is invalid the commit is refused and nothi
 - **Users** — create accounts, assign roles, enable/disable, reset passwords, delete. The last active administrator cannot be removed.
 - **Roles** — inspect system roles; create custom roles from the permission catalogue. System roles are immutable.
 - **Reference data** — asset types, environments, locations/racks and operating systems.
+- **Tags** — create, recolour and delete tags; deletion removes every assignment.
+- **Custom fields** — define typed metadata fields, scope them to an asset type, control required/list-column/search behaviour and reorder them. Field type and scope are locked once values exist.
 - **Settings** — duplicate-detection strategy, discovery overwrite policy, retention and session idle timeout. Browser sessions are signed out after the configured number of idle minutes.
 - **Audit log** — search by action, entity, actor or date; expand a row to inspect the change payload.
 - **Import** — see above.

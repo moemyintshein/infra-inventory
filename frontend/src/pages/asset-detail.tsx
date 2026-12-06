@@ -19,7 +19,9 @@ import { Button } from "@/components/ui/primitives";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { AssetFormModal } from "@/features/assets/asset-form";
-import type { AssetRow, AuditLogRow } from "@/lib/types";
+import { AssetTagsCard, TagBadge } from "@/features/assets/asset-tags";
+import { AssetCustomFieldsCard } from "@/features/assets/asset-custom-fields";
+import type { AssetRow, AuditLogRow, CustomFieldEntry, Tag } from "@/lib/types";
 
 type AnyRecord = Record<string, unknown>;
 
@@ -41,6 +43,8 @@ interface AssetDetail extends AssetRow {
   documents?: AnyRecord[];
   maintenanceRecords?: AnyRecord[];
   discoveryResults?: AnyRecord[];
+  tags?: Tag[];
+  customFields?: CustomFieldEntry[];
 }
 
 const TABS = [
@@ -137,6 +141,7 @@ export function AssetDetailPage() {
               </span>
             ) : null}
             <span className="text-xs text-slate-400">{data.assetType?.name}</span>
+            {(data.tags ?? []).map((tag) => <TagBadge key={tag.id} tag={tag} />)}
           </span>
         }
         breadcrumbs={[
@@ -248,6 +253,15 @@ export function AssetDetailPage() {
                     </div>
                   </SectionCard>
                 </div>
+              </div>
+
+              <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                <AssetTagsCard asset={data} canEdit={hasPermission("asset:write")} />
+                <AssetCustomFieldsCard
+                  assetId={data.id}
+                  entries={data.customFields ?? []}
+                  canEdit={hasPermission("asset:write")}
+                />
               </div>
             </TabsContent>
 

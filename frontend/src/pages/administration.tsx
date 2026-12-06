@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { FileUp, KeyRound, ListChecks, ScrollText, Settings2, ShieldCheck, SlidersHorizontal, Trash2, Users } from "lucide-react";
+import { FileUp, KeyRound, ListChecks, ListPlus, ScrollText, Settings2, ShieldCheck, SlidersHorizontal, Tags, Trash2, Users } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { PageHeader } from "@/components/shared/common";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/overlays";
 import { UsersTab } from "@/features/admin/users-tab";
 import { RolesTab } from "@/features/admin/roles-tab";
 import { ReferenceTab } from "@/features/admin/reference-tab";
+import { TagsTab } from "@/features/admin/tags-tab";
+import { CustomFieldsTab } from "@/features/admin/custom-fields-tab";
 import { SettingsTab } from "@/features/admin/settings-tab";
 import { RetentionTab } from "@/features/admin/retention-tab";
 import { AuthenticationTab } from "@/features/admin/authentication-tab";
@@ -24,6 +26,8 @@ export function AdministrationPage() {
     users: hasPermission("user:manage"),
     roles: hasPermission("role:manage"),
     reference: hasPermission("setting:manage"),
+    tags: hasPermission("setting:manage"),
+    customFields: hasPermission("setting:manage"),
     authentication: hasPermission("setting:manage"),
     settings: hasPermission("setting:manage"),
     retention: hasPermission("setting:manage"),
@@ -68,6 +72,8 @@ export function AdministrationPage() {
           {can.users ? <TabsTrigger value="users"><Users className="h-3.5 w-3.5" /> Users</TabsTrigger> : null}
           {can.roles ? <TabsTrigger value="roles"><KeyRound className="h-3.5 w-3.5" /> Roles</TabsTrigger> : null}
           {can.reference ? <TabsTrigger value="reference"><ListChecks className="h-3.5 w-3.5" /> Reference data</TabsTrigger> : null}
+          {can.tags ? <TabsTrigger value="tags"><Tags className="h-3.5 w-3.5" /> Tags</TabsTrigger> : null}
+          {can.customFields ? <TabsTrigger value="customFields"><ListPlus className="h-3.5 w-3.5" /> Custom fields</TabsTrigger> : null}
           {can.authentication ? <TabsTrigger value="authentication"><ShieldCheck className="h-3.5 w-3.5" /> Authentication</TabsTrigger> : null}
           {can.settings ? <TabsTrigger value="settings"><SlidersHorizontal className="h-3.5 w-3.5" /> Settings</TabsTrigger> : null}
           {can.retention ? <TabsTrigger value="retention"><Trash2 className="h-3.5 w-3.5" /> Retention</TabsTrigger> : null}
@@ -78,6 +84,8 @@ export function AdministrationPage() {
         {can.users ? <TabsContent value="users"><UsersTab canManage={can.users} /></TabsContent> : null}
         {can.roles ? <TabsContent value="roles"><RolesTab canManage={can.roles} /></TabsContent> : null}
         {can.reference ? <TabsContent value="reference"><ReferenceTab canManage={can.reference} /></TabsContent> : null}
+        {can.tags ? <TabsContent value="tags"><TagsTab canManage={can.tags} /></TabsContent> : null}
+        {can.customFields ? <TabsContent value="customFields"><CustomFieldsTab canManage={can.customFields} /></TabsContent> : null}
         {can.authentication ? <TabsContent value="authentication"><AuthenticationTab canManage={can.authentication} /></TabsContent> : null}
         {can.settings ? <TabsContent value="settings"><SettingsTab canManage={can.settings} /></TabsContent> : null}
         {can.retention ? <TabsContent value="retention"><RetentionTab /></TabsContent> : null}

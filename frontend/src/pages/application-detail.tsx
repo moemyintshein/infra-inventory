@@ -12,7 +12,8 @@ import { LoadingState } from "@/components/shared/states";
 import { Button, Field, Input } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/dialog";
 import { NativeSelect } from "@/components/ui/select";
-import type { ReferenceItem } from "@/lib/types";
+import { EntityTagsCard } from "@/features/assets/asset-tags";
+import type { ReferenceItem, Tag } from "@/lib/types";
 
 type AnyRecord = Record<string, unknown>;
 
@@ -39,6 +40,7 @@ interface ApplicationDetail {
   dependencies: AnyRecord[];
   dependents: AnyRecord[];
   webServices: AnyRecord[];
+  tags?: Tag[];
 }
 
 export function ApplicationDetailPage() {
@@ -190,6 +192,13 @@ export function ApplicationDetailPage() {
               ))}
             </div>
           </SectionCard>
+          <EntityTagsCard
+            entityType="application"
+            entityId={app.id}
+            assigned={app.tags ?? []}
+            canEdit={hasPermission("application:write")}
+            invalidateKeys={[["application", app.id], ["applications"]]}
+          />
         </div>
       </div>
 
