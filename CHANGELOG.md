@@ -15,6 +15,12 @@ All notable changes to this project are documented here. The format follows
 - Saved asset views (private or shared), default views and a visible-column
   chooser persisted per browser.
 - Bulk edit for status, environment, location, owner and tags.
+- Asset lifecycle and commercial metadata (purchase, vendor, warranty,
+  support, licences and end of life).
+- Asset attachments with MIME and size validation, authenticated download and
+  cleanup on deletion or retention purge.
+- Data quality centre with completeness, expiry, stale-discovery and
+  case-insensitive duplicate checks.
 - Prometheus metrics for HTTP, queues, discovery and dependencies, plus an
   optional Prometheus/Grafana compose stack and alert rules.
 - Configurable stale-asset threshold and an opt-in, audited retention purge

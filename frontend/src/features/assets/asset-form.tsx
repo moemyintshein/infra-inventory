@@ -24,6 +24,13 @@ const formSchema = assetCreateSchema
       z.number().min(0).optional(),
     ),
     serverDetail: assetCreateSchema.shape.serverDetail.optional(),
+    // HTML date inputs produce strings; the API schema coerces them to dates.
+    purchaseDate: z.string().optional().nullable(),
+    warrantyStart: z.string().optional().nullable(),
+    warrantyEnd: z.string().optional().nullable(),
+    supportExpiry: z.string().optional().nullable(),
+    licenseExpiry: z.string().optional().nullable(),
+    endOfLife: z.string().optional().nullable(),
   });
 
 type FormValues = z.infer<typeof formSchema>;
@@ -35,6 +42,10 @@ interface AssetFormModalProps {
   defaultAssetTypeId?: string;
   defaultCategory?: string;
   onSaved: (asset: AssetRow) => void;
+}
+
+function dateInput(value: unknown): string | undefined {
+  return typeof value === "string" && value.length >= 10 ? value.slice(0, 10) : undefined;
 }
 
 const EMPTY: FormValues = {
@@ -144,6 +155,19 @@ export function AssetFormModal({ open, onOpenChange, asset, defaultAssetTypeId, 
         businessApplication: asset.businessApplication ?? undefined,
         assetCode: asset.assetCode ?? undefined,
         assetCategory: asset.assetCategory ?? undefined,
+        purchaseDate: dateInput(asset.purchaseDate),
+        purchasePrice: asset.purchasePrice != null ? Number(asset.purchasePrice) : undefined,
+        currency: typeof asset.currency === "string" ? asset.currency : undefined,
+        purchaseOrder: typeof asset.purchaseOrder === "string" ? asset.purchaseOrder : undefined,
+        vendor: typeof asset.vendor === "string" ? asset.vendor : undefined,
+        costCenter: typeof asset.costCenter === "string" ? asset.costCenter : undefined,
+        warrantyStart: dateInput(asset.warrantyStart),
+        warrantyEnd: dateInput(asset.warrantyEnd),
+        supportContract: typeof asset.supportContract === "string" ? asset.supportContract : undefined,
+        supportExpiry: dateInput(asset.supportExpiry),
+        licenseType: typeof asset.licenseType === "string" ? asset.licenseType : undefined,
+        licenseExpiry: dateInput(asset.licenseExpiry),
+        endOfLife: dateInput(asset.endOfLife),
         description: asset.description ?? undefined,
         status: asset.status as FormValues["status"],
         source: asset.source as FormValues["source"],
@@ -423,6 +447,51 @@ export function AssetFormModal({ open, onOpenChange, asset, defaultAssetTypeId, 
             </div>
           </section>
         ) : null}
+
+        <section>
+          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Lifecycle and commercial</h3>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="Vendor">
+              <Input {...register("vendor")} placeholder="Dell Technologies" />
+            </Field>
+            <Field label="Purchase date">
+              <Input type="date" {...register("purchaseDate")} />
+            </Field>
+            <Field label="Purchase price">
+              <Input type="number" step="0.01" min={0} {...register("purchasePrice")} placeholder="12500.00" />
+            </Field>
+            <Field label="Currency">
+              <Input {...register("currency")} maxLength={3} placeholder="USD" />
+            </Field>
+            <Field label="Purchase order">
+              <Input {...register("purchaseOrder")} placeholder="PO-2026-0042" />
+            </Field>
+            <Field label="Cost centre">
+              <Input {...register("costCenter")} placeholder="CC-1100" />
+            </Field>
+            <Field label="Warranty start">
+              <Input type="date" {...register("warrantyStart")} />
+            </Field>
+            <Field label="Warranty end">
+              <Input type="date" {...register("warrantyEnd")} />
+            </Field>
+            <Field label="Support contract">
+              <Input {...register("supportContract")} placeholder="ProSupport Plus" />
+            </Field>
+            <Field label="Support expiry">
+              <Input type="date" {...register("supportExpiry")} />
+            </Field>
+            <Field label="Licence type">
+              <Input {...register("licenseType")} placeholder="Windows Server Datacenter" />
+            </Field>
+            <Field label="Licence expiry">
+              <Input type="date" {...register("licenseExpiry")} />
+            </Field>
+            <Field label="End of life">
+              <Input type="date" {...register("endOfLife")} />
+            </Field>
+          </div>
+        </section>
 
         <section>
           <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Notes</h3>

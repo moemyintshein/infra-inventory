@@ -56,24 +56,28 @@ Each asset can also carry a free-text **Code** (for example `LCS`) and **Categor
 
 Physical servers expose additional hardware fields (form factor, CPU sockets/threads, RAID controller, BIOS, out-of-band management, power state).
 
+**Lifecycle and commercial metadata** captures vendor, purchase date/price/order, cost centre, warranty window, support contract and expiry, licence type and expiry, and end-of-life. Dates are used by the Data quality centre to warn about expiring coverage and assets past end of life.
+
 ### Asset detail
 
-Twelve tabs give a complete record:
+Fourteen tabs give a complete record:
 
 1. **Overview** — identity, placement, ownership, tags, custom fields, source and timestamps
-2. **Hardware** — server, hypervisor, VM, storage or network detail
-3. **Operating System** — OS catalogue link and version override
-4. **Network** — interfaces and IP addresses
-5. **Applications** — applications hosted on the asset and their roles
-6. **Services** — installed services with runtime state
-7. **Ports** — discovered listeners and documented firewall rules
-8. **Storage** — pools/volumes, datastores or datastore capacity
-9. **Relationships** — outgoing and incoming links, verified or inferred
-10. **Documents** — linked knowledge base articles
-11. **Discovery History** — per-record synchronisation results
-12. **Audit History** — who changed what, when and from which IP
+2. **Lifecycle** — commercial data, warranty, support, licences and end of life
+3. **Hardware** — server, hypervisor, VM, storage or network detail
+4. **Operating System** — OS catalogue link and version override
+5. **Network** — interfaces and IP addresses
+6. **Applications** — applications hosted on the asset and their roles
+7. **Services** — installed services with runtime state
+8. **Ports** — discovered listeners and documented firewall rules
+9. **Storage** — pools/volumes, datastores or datastore capacity
+10. **Relationships** — outgoing and incoming links, verified or inferred
+11. **Documents** — linked knowledge base articles
+12. **Attachments** — invoices, contracts, diagrams and other files
+13. **Discovery History** — per-record synchronisation results
+14. **Audit History** — who changed what, when and from which IP
 
-Archive hides an asset from active inventory without deleting history. Delete is a soft delete and requires the delete permission.
+Archive hides an asset from active inventory without deleting history. Delete is a soft delete and requires the delete permission. Attachments are limited by `MAX_UPLOAD_MB` and the allowed MIME list; deleting an attachment removes the stored file.
 
 ## Applications
 
@@ -168,6 +172,10 @@ The Discovery page shows synchronisation history with per-record results and err
 Each integration has a **Skip TLS certificate verification** toggle for lab environments using self-signed certificates. It is scoped to that integration's discovery and connection-test requests only. Prefer installing the VMware VMCA root or another trusted CA in production.
 
 `device_import`, `ansible`, `vmware`, `kubernetes`, Dell storage and network providers all execute through the same queue. VMware vCenters, datacenters, clusters, ESXi hosts, VMs, datastores, storage systems, pools and volumes are created as assets automatically, with parent/child relationships. Kubernetes clusters, nodes and workloads are asset-backed; namespaces, pods, services, ingress and persistent storage are module-only. Use **Preview** for a dry-run diff, **Run** to synchronise, and **Discovery schedules** to run on a cron cadence. Pending and running jobs can be cancelled. Provider adapters are covered by fixture/mock tests; live validation requires reachable infrastructure endpoints.
+
+## Data quality
+
+**Operations → Data quality** scores the active CMDB and drills into the affected assets. Checks cover missing owner, serial number, asset tag, location, environment and commercial data; expired or expiring warranty, support and licences; reached end of life; stale discovery; and case-insensitive duplicate serial numbers, asset tags or hostnames. Each card links to a filtered list and then to the asset detail page for correction.
 
 ## Reports and exports
 

@@ -147,6 +147,7 @@ export async function purgeRetention(input: {
       maintenanceRecords: {
         select: { id: true, attachments: { select: { storagePath: true } } },
       },
+      attachments: { select: { storagePath: true } },
     },
   });
 
@@ -183,6 +184,9 @@ export async function purgeRetention(input: {
         for (const attachment of record.attachments) {
           storagePaths.push(attachment.storagePath);
         }
+      }
+      for (const attachment of asset.attachments) {
+        storagePaths.push(attachment.storagePath);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown purge error";

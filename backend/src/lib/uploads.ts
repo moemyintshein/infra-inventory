@@ -64,6 +64,14 @@ export function documentUpload() {
   });
 }
 
+export function assetUpload() {
+  return multer({
+    storage: storageFor("assets"),
+    limits: { fileSize: env.MAX_UPLOAD_MB * 1024 * 1024, files: 1 },
+    fileFilter,
+  });
+}
+
 export function maintenanceUpload() {
   return multer({
     storage: storageFor("maintenance"),

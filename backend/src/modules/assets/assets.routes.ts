@@ -20,6 +20,13 @@ import {
 } from "./assets.service";
 import { getAssetCustomFields, setAssetCustomFields } from "../custom-fields/custom-fields.service";
 import { customFieldValuesSchema } from "@infravault/shared";
+import { assetUpload, resolveStoredPath } from "../../lib/uploads";
+import {
+  addAssetAttachment,
+  deleteAssetAttachment,
+  getAssetAttachment,
+  listAssetAttachments,
+} from "./attachments.service";
 
 export const assetsRouter = Router();
 
@@ -139,6 +146,54 @@ assetsRouter.put(
         req,
       ),
     );
+  }),
+);
+
+assetsRouter.get(
+  "/:id/attachments",
+  requirePermission("asset:read"),
+  validate(idParamSchema, "params"),
+  asyncHandler(async (req, res) => {
+    sendData(res, await listAssetAttachments((req.validatedParams as { id: string }).id));
+  }),
+);
+
+assetsRouter.post(
+  "/:id/attachments",
+  requirePermission("asset:write"),
+  validate(idParamSchema, "params"),
+  assetUpload().single("file"),
+  asyncHandler(async (req, res) => {
+    if (!req.file) {
+      res.status(422).json({ error: { code: "VALIDATION_ERROR", message: "A file is required", requestId: req.id } });
+      return;
+    }
+    sendCreated(
+      res,
+      await addAssetAttachment((req.validatedParams as { id: string }).id, req.file, actor(req), req),
+    );
+  }),
+);
+
+assetsRouter.get(
+  "/:id/attachments/:attachmentId/download",
+  requirePermission("asset:read"),
+  validate(z.object({ id: z.string().uuid(), attachmentId: z.string().uuid() }), "params"),
+  asyncHandler(async (req, res) => {
+    const params = req.validatedParams as { id: string; attachmentId: string };
+    const attachment = await getAssetAttachment(params.id, params.attachmentId);
+    res.download(resolveStoredPath(attachment.storagePath), attachment.filename);
+  }),
+);
+
+assetsRouter.delete(
+  "/:id/attachments/:attachmentId",
+  requirePermission("asset:write"),
+  validate(z.object({ id: z.string().uuid(), attachmentId: z.string().uuid() }), "params"),
+  asyncHandler(async (req, res) => {
+    const params = req.validatedParams as { id: string; attachmentId: string };
+    await deleteAssetAttachment(params.id, params.attachmentId, actor(req), req);
+    sendNoContent(res);
   }),
 );
 

@@ -24,6 +24,7 @@ const DocumentationPage = lazy(() => import("@/pages/documentation").then((modul
 const DocumentDetailPage = lazy(() => import("@/pages/document-detail").then((module) => ({ default: module.DocumentDetailPage })));
 const MaintenancePage = lazy(() => import("@/pages/maintenance").then((module) => ({ default: module.MaintenancePage })));
 const ReportsPage = lazy(() => import("@/pages/reports").then((module) => ({ default: module.ReportsPage })));
+const DataQualityPage = lazy(() => import("@/pages/data-quality").then((module) => ({ default: module.DataQualityPage })));
 const AdministrationPage = lazy(() => import("@/pages/administration").then((module) => ({ default: module.AdministrationPage })));
 const ProfilePage = lazy(() => import("@/pages/profile").then((module) => ({ default: module.ProfilePage })));
 
@@ -112,6 +113,7 @@ export function App() {
               <Route path="/documentation" element={<DocumentationPage />} />
               <Route path="/documentation/:id" element={<DocumentDetailPage />} />
               <Route path="/maintenance" element={<MaintenancePage />} />
+              <Route path="/data-quality" element={<DataQualityPage />} />
               <Route path="/reports" element={<ReportsPage />} />
               <Route path="/administration" element={<AdministrationPage />} />
               <Route path="/profile" element={<ProfilePage />} />

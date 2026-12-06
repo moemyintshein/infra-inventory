@@ -16,6 +16,7 @@ import {
   Layers,
   LayoutDashboard,
   LayoutGrid,
+  ListChecks,
   LogOut,
   Menu,
   Monitor,
@@ -91,6 +92,7 @@ const NAV_SECTIONS: Array<{ label: string; items: NavItem[] }> = [
     label: "Operations",
     items: [
       { to: "/discovery", label: "Discovery", icon: Radar, permission: "discovery:read" },
+      { to: "/data-quality", label: "Data quality", icon: ListChecks, permission: "asset:read" },
       { to: "/reports", label: "Reports", icon: BarChart3, permission: "report:read" },
     ],
   },

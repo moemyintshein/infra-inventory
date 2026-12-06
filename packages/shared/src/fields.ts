@@ -39,13 +39,13 @@ export const optionalEmail = z.preprocess(
 
 export const optionalInt = (min = 0, max = Number.MAX_SAFE_INTEGER) =>
   z.preprocess(
-    (v) => (v === "" ? null : v === undefined ? undefined : Number(v)),
+    (v) => (v === "" || v === null ? null : v === undefined ? undefined : Number(v)),
     z.number().int().min(min).max(max).optional().nullable(),
   );
 
 export const optionalNumber = (min = 0, max = Number.MAX_SAFE_INTEGER) =>
   z.preprocess(
-    (v) => (v === "" ? null : v === undefined ? undefined : Number(v)),
+    (v) => (v === "" || v === null ? null : v === undefined ? undefined : Number(v)),
     z.number().min(min).max(max).optional().nullable(),
   );
 

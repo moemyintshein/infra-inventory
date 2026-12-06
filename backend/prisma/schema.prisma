@@ -675,6 +675,19 @@ model Asset {
   businessApplication String?   @map("business_application") @db.VarChar(200)
   assetCode         String?     @map("asset_code") @db.VarChar(100)
   assetCategory     String?     @map("asset_category") @db.VarChar(100)
+  purchaseDate      DateTime?   @map("purchase_date") @db.Date
+  purchasePrice     Decimal?    @map("purchase_price") @db.Decimal(14, 2)
+  currency          String?     @db.VarChar(3)
+  purchaseOrder     String?     @map("purchase_order") @db.VarChar(100)
+  vendor            String?     @db.VarChar(150)
+  costCenter        String?     @map("cost_center") @db.VarChar(100)
+  warrantyStart     DateTime?   @map("warranty_start") @db.Date
+  warrantyEnd       DateTime?   @map("warranty_end") @db.Date
+  supportContract   String?     @map("support_contract") @db.VarChar(200)
+  supportExpiry     DateTime?   @map("support_expiry") @db.Date
+  licenseType       String?     @map("license_type") @db.VarChar(100)
+  licenseExpiry     DateTime?   @map("license_expiry") @db.Date
+  endOfLife         DateTime?   @map("end_of_life") @db.Date
   description       String?     @db.VarChar(4000)
   status            AssetStatus @default(active)
   source            AssetSource @default(manual)

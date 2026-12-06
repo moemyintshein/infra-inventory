@@ -21,6 +21,7 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { AssetFormModal } from "@/features/assets/asset-form";
 import { AssetTagsCard, TagBadge } from "@/features/assets/asset-tags";
 import { AssetCustomFieldsCard } from "@/features/assets/asset-custom-fields";
+import { AssetAttachments } from "@/features/assets/asset-attachments";
 import type { AssetRow, AuditLogRow, CustomFieldEntry, Tag } from "@/lib/types";
 
 type AnyRecord = Record<string, unknown>;
@@ -49,6 +50,7 @@ interface AssetDetail extends AssetRow {
 
 const TABS = [
   ["overview", "Overview"],
+  ["lifecycle", "Lifecycle"],
   ["hardware", "Hardware"],
   ["os", "Operating System"],
   ["network", "Network"],
@@ -58,6 +60,7 @@ const TABS = [
   ["storage", "Storage"],
   ["relationships", "Relationships"],
   ["documents", "Documents"],
+  ["attachments", "Attachments"],
   ["discovery", "Discovery History"],
   ["audit", "Audit History"],
 ] as const;
@@ -263,6 +266,40 @@ export function AssetDetailPage() {
                   canEdit={hasPermission("asset:write")}
                 />
               </div>
+            </TabsContent>
+
+            <TabsContent value="lifecycle" className="mt-0">
+              <div className="grid gap-4 lg:grid-cols-2">
+                <SectionCard title="Commercial" contentClassName="px-4 py-2">
+                  <DetailGrid>
+                    <DetailRow label="Vendor" value={String(data.vendor ?? "—")} />
+                    <DetailRow label="Purchase date" value={formatDate(data.purchaseDate as string | null)} />
+                    <DetailRow
+                      label="Purchase price"
+                      value={
+                        data.purchasePrice != null
+                          ? `${String(data.currency ?? "")} ${Number(data.purchasePrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`.trim()
+                          : "—"
+                      }
+                    />
+                    <DetailRow label="Purchase order" value={String(data.purchaseOrder ?? "—")} />
+                    <DetailRow label="Cost centre" value={String(data.costCenter ?? "—")} />
+                  </DetailGrid>
+                </SectionCard>
+                <SectionCard title="Coverage and lifecycle" contentClassName="px-4 py-2">
+                  <DetailGrid>
+                    <DetailRow label="Warranty" value={`${formatDate(data.warrantyStart as string | null)} → ${formatDate(data.warrantyEnd as string | null)}`} />
+                    <DetailRow label="Support contract" value={String(data.supportContract ?? "—")} />
+                    <DetailRow label="Support expiry" value={formatDate(data.supportExpiry as string | null)} />
+                    <DetailRow label="Licence type" value={String(data.licenseType ?? "—")} />
+                    <DetailRow label="Licence expiry" value={formatDate(data.licenseExpiry as string | null)} />
+                    <DetailRow label="End of life" value={formatDate(data.endOfLife as string | null)} />
+                  </DetailGrid>
+                </SectionCard>
+              </div>
+              <p className="mt-3 text-[11px] text-slate-400">
+                Expiry warnings and missing commercial data appear in the Data quality centre.
+              </p>
             </TabsContent>
 
             <TabsContent value="hardware" className="mt-0">
@@ -603,6 +640,10 @@ export function AssetDetailPage() {
                   </ul>
                 )}
               </SectionCard>
+            </TabsContent>
+
+            <TabsContent value="attachments" className="mt-0">
+              <AssetAttachments assetId={data.id} canWrite={hasPermission("asset:write")} />
             </TabsContent>
 
             <TabsContent value="discovery" className="mt-0">
