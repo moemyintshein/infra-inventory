@@ -60,7 +60,9 @@ const SYSTEM_SETTINGS = [
     value: false,
     description: "Allow discovery to overwrite fields that were last edited manually",
   },
-  { key: "retention.archivedAssetsDays", value: 365, description: "Days an archived asset is retained before purge" },
+  { key: "retention.archivedAssetsDays", value: 365, description: "Days an archived or deleted asset is retained before it can be purged" },
+  { key: "retention.purgeEnabled", value: false, description: "Run the scheduled retention purge daily for soft-deleted assets" },
+  { key: "discovery.staleDays", value: 30, description: "Days since the last successful discovery before a discovered asset is considered stale (1-3650)" },
   { key: "security.sessionIdleTimeoutMinutes", value: 60, description: "Minutes of inactivity before a browser session is signed out (5-1440)" },
 ];
 

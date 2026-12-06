@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Restores an Infra Inventory System database (and optionally uploads) from a backup.
 #
-# Usage: ./scripts/restore.sh <database.dump> [uploads.tar.gz]
-#        FORCE=1 ./scripts/restore.sh <database.dump> [uploads.tar.gz]
+# Usage: ./scripts/restore.sh <database.dump[.age]> [uploads.tar.gz[.age]]
+#        FORCE=1 ./scripts/restore.sh <database.dump[.age]> [uploads.tar.gz[.age]]
 #
+# Encrypted backups require BACKUP_AGE_IDENTITY to point at the age private key.
 # WARNING: restoring replaces the current database contents.
 set -euo pipefail
+umask 077
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 if [ "$#" -lt 1 ]; then
-  echo "usage: $0 <database.dump> [uploads.tar.gz]" >&2
+  echo "usage: $0 <database.dump[.age]> [uploads.tar.gz[.age]]" >&2
   exit 1
 fi
 
@@ -31,8 +33,91 @@ if [ ! -f .env ]; then
   exit 1
 fi
 
-# shellcheck disable=SC1091
-set -a; . ./.env; set +a
+# Parse .env safely: values such as "Infra Inventory System" contain spaces,
+# which a plain `source` would execute as a command.
+load_env() {
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|\#*) continue ;; esac
+    case "$line" in *=*) ;; *) continue ;; esac
+    key="${line%%=*}"
+    value="${line#*=}"
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    export "$key=$value"
+  done < .env
+}
+load_env
+
+DB_BASENAME="$(basename "$DB_FILE")"
+STAMP="$(printf '%s' "$DB_BASENAME" | sed -E 's/^infravault-db-(.+)\.dump(\.age)?$/\1/')"
+CHECKSUM_FILE="$(dirname "$DB_FILE")/infravault-checksums-$STAMP.sha256"
+
+TMP_DIR=""
+cleanup() {
+  if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
+    rm -rf "$TMP_DIR"
+  fi
+}
+trap cleanup EXIT
+
+require_age_identity() {
+  if [ -z "${BACKUP_AGE_IDENTITY:-}" ] || [ ! -f "$BACKUP_AGE_IDENTITY" ]; then
+    echo "error: encrypted backup requires BACKUP_AGE_IDENTITY pointing at the age private key" >&2
+    exit 1
+  fi
+  command -v age >/dev/null 2>&1 || {
+    echo "error: 'age' is required to decrypt this backup" >&2
+    exit 1
+  }
+}
+
+prepare_artifact() {
+  local source="$1"
+  if [[ "$source" == *.age ]]; then
+    local plain
+    plain="$TMP_DIR/$(basename "${source%.age}")"
+    age --decrypt --identity "$BACKUP_AGE_IDENTITY" --output "$plain" "$source"
+    printf '%s' "$plain"
+  else
+    printf '%s' "$source"
+  fi
+}
+
+if [[ "$DB_FILE" == *.age || "$UPLOADS_FILE" == *.age ]]; then
+  require_age_identity
+  TMP_DIR="$(mktemp -d)"
+fi
+
+verify_checksum() {
+  local plain="$1"
+  local name
+  name="$(basename "$plain")"
+
+  if [ ! -f "$CHECKSUM_FILE" ]; then
+    echo "warning: checksum file '$CHECKSUM_FILE' not found; skipping verification" >&2
+    return
+  fi
+  if ! grep -Fq "  $name" "$CHECKSUM_FILE"; then
+    echo "warning: no checksum recorded for $name; skipping verification" >&2
+    return
+  fi
+
+  if [ -n "$TMP_DIR" ] && [ "$(dirname "$plain")" = "$TMP_DIR" ]; then
+    (cd "$TMP_DIR" && grep -F "  $name" "$CHECKSUM_FILE" | sha256sum -c -)
+  else
+    (cd "$(dirname "$plain")" && grep -F "  $name" "$CHECKSUM_FILE" | sha256sum -c -)
+  fi
+}
+
+DB_PLAIN="$(prepare_artifact "$DB_FILE")"
+verify_checksum "$DB_PLAIN"
+
+UPLOADS_PLAIN=""
+if [ -n "$UPLOADS_FILE" ]; then
+  UPLOADS_PLAIN="$(prepare_artifact "$UPLOADS_FILE")"
+  verify_checksum "$UPLOADS_PLAIN"
+  echo "==> Checking uploads archive"
+  tar tzf "$UPLOADS_PLAIN" >/dev/null
+fi
 
 if [ "${FORCE:-0}" != "1" ]; then
   echo "This will REPLACE the contents of database '$POSTGRES_DB'."
@@ -62,9 +147,9 @@ docker compose exec -T postgres pg_restore \
   --if-exists \
   --no-owner \
   --no-privileges \
-  --single-transaction < "$DB_FILE"
+  --single-transaction < "$DB_PLAIN"
 
-if [ -n "$UPLOADS_FILE" ]; then
+if [ -n "$UPLOADS_PLAIN" ]; then
   echo "==> Restoring uploaded attachments"
   docker compose up -d backend >/dev/null
   for _ in $(seq 1 30); do
@@ -74,7 +159,7 @@ if [ -n "$UPLOADS_FILE" ]; then
     sleep 1
   done
   docker compose exec -T backend sh -c 'rm -rf /app/uploads/*' || true
-  docker compose exec -T backend tar xzf - -C /app/uploads < "$UPLOADS_FILE"
+  docker compose exec -T backend tar xzf - -C /app/uploads < "$UPLOADS_PLAIN"
 fi
 
 echo "==> Starting the stack"

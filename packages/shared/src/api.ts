@@ -66,7 +66,9 @@ export const SYSTEM_SETTING_KEYS = {
   assetUniqueness: "assets.uniqueness",
   sessionIdleTimeout: "security.sessionIdleTimeoutMinutes",
   retentionAssets: "retention.archivedAssetsDays",
+  retentionPurgeEnabled: "retention.purgeEnabled",
   discoveryOverwriteManual: "discovery.allowOverwriteManualFields",
+  discoveryStaleDays: "discovery.staleDays",
   otpPolicy: "security.otpPolicy",
   otpIssuer: "security.otpIssuer",
 } as const;

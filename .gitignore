@@ -20,6 +20,7 @@ playwright-report/
 test-results/
 
 backups/
+monitoring/metrics-token
 
 uploads-test/
 backend/uploads-test/

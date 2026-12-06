@@ -1,0 +1,52 @@
+# Optional Prometheus + Grafana stack for the Infra Inventory System.
+#
+#   echo "$METRICS_TOKEN" > monitoring/metrics-token
+#   chmod 600 monitoring/metrics-token
+#   docker compose -f docker-compose.monitoring.yml up -d
+#
+# It joins the production Compose network. If your project directory is not
+# "infraInventory", set INFRAVAULT_NETWORK to the real network name:
+#   docker network ls | grep infravault_net
+name: infravault-monitoring
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=30d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./monitoring/metrics-token:/etc/prometheus/metrics-token:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks: [infravault_net]
+
+  grafana:
+    image: grafana/grafana:11.5.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      - prometheus
+    networks: [infravault_net]
+
+networks:
+  infravault_net:
+    name: ${INFRAVAULT_NETWORK:-infrainventory_infravault_net}
+    external: true
+
+volumes:
+  prometheus_data:
+  grafana_data:

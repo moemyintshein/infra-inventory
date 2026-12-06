@@ -9,6 +9,7 @@ import { redisPing } from "./lib/redis";
 import { requestId, errorHandler, notFoundHandler } from "./middleware/error-handler";
 import { requestLogger } from "./middleware/request-logger";
 import { apiRateLimit } from "./middleware/rate-limit";
+import { metricsAuthorized, metricsMiddleware, registry, renderMetrics } from "./lib/metrics";
 import { requireAuth } from "./middleware/auth";
 import { authRouter, protectedRouter } from "./routes";
 import { APP_VERSION } from "@infravault/shared";
@@ -23,6 +24,7 @@ export function createApp(): Express {
 
   app.use(requestId);
   app.use(requestLogger);
+  app.use(metricsMiddleware);
 
   app.use(
     helmet({
@@ -66,6 +68,15 @@ export function createApp(): Express {
 
   app.get("/healthz", healthHandler);
   app.get("/api/v1/health", healthHandler);
+
+  app.get("/metrics", async (req, res) => {
+    if (!metricsAuthorized(req.get("authorization"))) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader("Content-Type", registry.contentType);
+    res.send(await renderMetrics());
+  });
 
   app.get("/readyz", async (_req, res) => {
     const checks: Record<string, boolean> = { database: false, redis: false };

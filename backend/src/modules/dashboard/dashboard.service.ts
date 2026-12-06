@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
+import { getSettings } from "../../lib/settings";
 
 export interface DashboardFilters {
   environmentId?: string;
@@ -188,8 +189,9 @@ export async function getCharts(filters: DashboardFilters) {
 
 export async function getRecentActivity(filters: DashboardFilters) {
   const where = assetWhere(filters);
+  const settings = await getSettings();
   const now = new Date();
-  const staleCutoff = new Date(Date.now() - 30 * 86_400_000);
+  const staleCutoff = new Date(Date.now() - settings.staleDays * 86_400_000);
 
   const [recentAssets, recentlyUpdated, recentJobs, attention, upcomingMaintenance, recentAudit, recentDocuments] =
     await Promise.all([
@@ -264,7 +266,16 @@ export async function getRecentActivity(filters: DashboardFilters) {
       }),
     ]);
 
-  return { recentAssets, recentlyUpdated, recentJobs, attention, upcomingMaintenance, recentAudit, recentDocuments };
+  return {
+    recentAssets,
+    recentlyUpdated,
+    recentJobs,
+    attention,
+    upcomingMaintenance,
+    recentAudit,
+    recentDocuments,
+    staleDays: settings.staleDays,
+  };
 }
 
 export async function getDashboard(filters: DashboardFilters) {

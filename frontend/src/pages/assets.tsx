@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, ArchiveRestore, Pencil, Plus, Server, Trash2, Upload } from "lucide-react";
+import { Archive, ArchiveRestore, Clock3, Pencil, Plus, Server, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { api, type ListResponse } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -40,6 +40,7 @@ export function AssetsPage({ category }: AssetsPageProps) {
   const [assetTypeId, setAssetTypeId] = useState("all");
   const [status, setStatus] = useState("all");
   const [archived, setArchived] = useState<"false" | "true" | "all">("false");
+  const [staleOnly, setStaleOnly] = useState(searchParams.get("stale") === "1");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [sort, setSort] = useState<SortState | null>({ field: "updatedAt", direction: "desc" });
@@ -64,6 +65,12 @@ export function AssetsPage({ category }: AssetsPageProps) {
     queryFn: () => api.get<{ data: ReferenceItem[] }>("/reference/asset-types"),
     staleTime: 5 * 60_000,
   });
+  const effectiveSettings = useQuery({
+    queryKey: ["settings", "effective"],
+    queryFn: () => api.get<{ data: { staleDays: number } }>("/settings/effective"),
+    staleTime: 5 * 60_000,
+  });
+  const staleDays = effectiveSettings.data?.data.staleDays;
 
   const filters = useMemo(
     () => ({
@@ -77,8 +84,9 @@ export function AssetsPage({ category }: AssetsPageProps) {
       locationId: locationId === "all" ? undefined : locationId,
       status: status === "all" ? undefined : status,
       archived,
+      staleDays: staleOnly ? staleDays : undefined,
     }),
-    [page, pageSize, sort, q, category, assetTypeId, environmentId, locationId, status, archived],
+    [page, pageSize, sort, q, category, assetTypeId, environmentId, locationId, status, archived, staleOnly, staleDays],
   );
 
   const assets = useQuery({
@@ -344,6 +352,24 @@ export function AssetsPage({ category }: AssetsPageProps) {
               { value: "all", label: "Include archived" },
             ]}
           />
+          <Button
+            variant={staleOnly ? "primary" : "outline"}
+            size="sm"
+            disabled={!staleDays}
+            onClick={() => {
+              const next = !staleOnly;
+              setStaleOnly(next);
+              setPage(1);
+              const params = new URLSearchParams(searchParams);
+              if (next) params.set("stale", "1");
+              else params.delete("stale");
+              setSearchParams(params, { replace: true });
+            }}
+            title={staleDays ? `Discovered assets not seen in ${staleDays} days` : "Loading stale threshold"}
+          >
+            <Clock3 className="h-3.5 w-3.5" />
+            {staleDays ? `Stale >${staleDays}d` : "Stale"}
+          </Button>
         </FilterBar>
       </div>
 

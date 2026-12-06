@@ -6,17 +6,32 @@ import { validate } from "../../middleware/validate";
 import { requirePermission } from "../../middleware/auth";
 import { sendData, sendNoContent, sendPaginated } from "../../lib/http";
 import { prisma } from "../../lib/prisma";
-import { NotFoundError } from "../../lib/errors";
+import { BadRequestError, NotFoundError } from "../../lib/errors";
 import { recordAudit } from "../../lib/audit";
 import { contains } from "../../lib/query";
 import { buildMeta } from "@infravault/shared";
-import { SETTING_DEFAULTS } from "../../lib/settings";
+import { getSettings, SETTING_DEFAULTS } from "../../lib/settings";
+import { syncRetentionSchedule } from "../../lib/queue";
+import { logger } from "../../lib/logger";
+import { getRetentionPreview, purgeRetention } from "./retention.service";
 
 export const adminRouter = Router();
 
 // ---------------------------------------------------------------------------
 // System settings
 // ---------------------------------------------------------------------------
+
+adminRouter.get(
+  "/settings/effective",
+  requirePermission("asset:read"),
+  asyncHandler(async (_req, res) => {
+    const settings = await getSettings();
+    sendData(res, {
+      staleDays: settings.staleDays,
+      archivedAssetsRetentionDays: settings.archivedAssetsRetentionDays,
+    });
+  }),
+);
 
 adminRouter.get(
   "/settings",
@@ -47,6 +62,8 @@ const settingValueSchema: Record<string, z.ZodType> = {
   [SYSTEM_SETTING_KEYS.assetUniqueness]: z.enum(["assetTag", "serialNumber", "hostname", "assetTagOrSerial"]),
   [SYSTEM_SETTING_KEYS.discoveryOverwriteManual]: z.boolean(),
   [SYSTEM_SETTING_KEYS.retentionAssets]: z.number().int().min(1).max(3650),
+  [SYSTEM_SETTING_KEYS.retentionPurgeEnabled]: z.boolean(),
+  [SYSTEM_SETTING_KEYS.discoveryStaleDays]: z.number().int().min(1).max(3650),
   [SYSTEM_SETTING_KEYS.sessionIdleTimeout]: z.number().int().min(5).max(1440),
   [SYSTEM_SETTING_KEYS.otpPolicy]: z.enum(["off", "optional", "admins", "all"]),
   [SYSTEM_SETTING_KEYS.otpIssuer]: z.string().trim().min(1).max(100),
@@ -85,7 +102,78 @@ adminRouter.patch(
       actor: { id: req.user!.id, email: req.user!.email },
       req,
     });
+
+    if (key === SYSTEM_SETTING_KEYS.retentionPurgeEnabled) {
+      await syncRetentionSchedule(Boolean(parsed.data)).catch((error) =>
+        logger.warn({ err: error }, "Unable to synchronise retention schedule"),
+      );
+    }
+
     sendData(res, setting);
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Retention
+// ---------------------------------------------------------------------------
+
+const retentionPreviewQuery = z.object({
+  includeArchived: z.enum(["true", "false"]).default("false"),
+});
+
+adminRouter.get(
+  "/retention/preview",
+  requirePermission("setting:manage"),
+  validate(retentionPreviewQuery, "query"),
+  asyncHandler(async (req, res) => {
+    const query = req.validatedQuery as z.infer<typeof retentionPreviewQuery>;
+    sendData(res, await getRetentionPreview(query.includeArchived === "true"));
+  }),
+);
+
+const retentionPurgeSchema = z.object({
+  dryRun: z.boolean().default(true),
+  includeArchived: z.boolean().default(false),
+  confirm: z.string().max(20).optional(),
+  limit: z.number().int().min(1).max(1000).default(100),
+});
+
+adminRouter.post(
+  "/retention/purge",
+  requirePermission("setting:manage"),
+  requirePermission("asset:delete"),
+  validate(retentionPurgeSchema),
+  asyncHandler(async (req, res) => {
+    const body = req.validatedBody as z.infer<typeof retentionPurgeSchema>;
+    if (!body.dryRun && body.confirm !== "PURGE") {
+      throw new BadRequestError("Type PURGE to permanently delete these assets");
+    }
+
+    const result = await purgeRetention({
+      includeArchived: body.includeArchived,
+      dryRun: body.dryRun,
+      limit: body.limit,
+      actor: { id: req.user!.id, email: req.user!.email },
+      req,
+    });
+
+    if (!body.dryRun) {
+      await recordAudit({
+        action: "retention.purged",
+        entityType: "systemSetting",
+        entityId: null,
+        changes: {
+          purged: result.purged,
+          skipped: result.skipped,
+          includeArchived: body.includeArchived,
+          retentionDays: result.retentionDays,
+        },
+        actor: { id: req.user!.id, email: req.user!.email },
+        req,
+      });
+    }
+
+    sendData(res, result);
   }),
 );
 

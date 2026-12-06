@@ -171,7 +171,7 @@ If you prefer Traefik, remove the `nginx` service and point Traefik at `backend:
 
 ## 6. Backups
 
-`scripts/backup.sh` writes a PostgreSQL custom-format dump and a tarball of uploaded attachments:
+`scripts/backup.sh` writes a PostgreSQL custom-format dump, a tarball of uploaded attachments and a SHA-256 checksum file. When `BACKUP_AGE_RECIPIENT` is set, every artifact is encrypted with [age](https://age-encryption.org/) and the plaintext is removed.
 
 ```bash
 ./scripts/backup.sh                    # into ./backups
@@ -179,22 +179,51 @@ If you prefer Traefik, remove the `nginx` service and point Traefik at `backend:
 BACKUP_KEEP_DAYS=30 ./scripts/backup.sh
 ```
 
+Create the key pair on a machine that is not the application server and keep the private key offline:
+
+```bash
+age-keygen -o backup-age-identity.txt
+# put the printed public key in .env as BACKUP_AGE_RECIPIENT
+# store backup-age-identity.txt in your secrets manager / offline media
+```
+
+Set `BACKUP_REQUIRE_ENCRYPTION=true` in production so a missing recipient fails the backup instead of silently writing plaintext. Optionally set `BACKUP_RCLONE_REMOTE=remote:infravault-backups` to copy each backup offsite; the script uses rclone's configured credentials.
+
 Schedule it with cron, for example nightly at 01:30:
 
 ```
 30 1 * * * cd /opt/infravault && ./scripts/backup.sh >> /var/log/infravault-backup.log 2>&1
 ```
 
-Test restores regularly in a non-production environment:
+Verify the latest backup without touching production data. The script decrypts when needed, checks the SHA-256 sums, lists the uploads archive, restores the database into a scratch database, checks `_prisma_migrations`, users and assets, then drops the scratch database:
+
+```bash
+./scripts/backup-verify.sh
+./scripts/backup-verify.sh backups/infravault-db-20260101T013000Z.dump
+```
+
+Run verification nightly or weekly from cron. Test a full restore into a non-production environment regularly:
 
 ```bash
 FORCE=1 ./scripts/restore.sh backups/infravault-db-20260101T013000Z.dump \
                              backups/infravault-uploads-20260101T013000Z.tar.gz
 ```
 
-`restore.sh` stops application containers, restores the database in a single transaction, restores attachments, then brings the stack back up. Verify `/healthz` and sign in afterwards.
+Encrypted backups are restored the same way; set `BACKUP_AGE_IDENTITY` to the private key path and pass the `.age` files. `restore.sh` verifies the checksum, stops application containers, restores the database in a single transaction, restores attachments, then brings the stack back up. Verify `/healthz` and sign in afterwards.
 
 Also copy `.env` (or at least `ENCRYPTION_KEY`) to the backup location — without it, encrypted integration credentials cannot be decrypted.
+
+## 6.1 Monitoring (optional)
+
+The API and worker expose Prometheus metrics on `/metrics` when `METRICS_TOKEN` is set. The endpoint requires `Authorization: Bearer <token>` and returns 404 when no token is configured. nginx deliberately returns 404 for `/metrics`; scrape the containers over the private Docker network.
+
+```bash
+echo "$METRICS_TOKEN" > monitoring/metrics-token   # same value as .env
+chmod 600 monitoring/metrics-token
+docker compose -f docker-compose.monitoring.yml up -d
+```
+
+Prometheus listens on `127.0.0.1:9090` and Grafana on `127.0.0.1:3001` (default login `admin` / `GRAFANA_ADMIN_PASSWORD`). The dashboard is provisioned from `monitoring/grafana/dashboards/infravault.json` and the alert rules cover 5xx rate, p95 latency, queue backlog, discovery failures and dependency health. If your Compose project is not named `infraInventory`, set `INFRAVAULT_NETWORK` to the network reported by `docker network ls | grep infravault_net`.
 
 ## 7. Air-gapped or constrained networks (image transfer)
 

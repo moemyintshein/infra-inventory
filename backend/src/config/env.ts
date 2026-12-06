@@ -70,6 +70,10 @@ const envSchema = z.object({
 
   MAX_UPLOAD_MB: intFromEnv(25, 1, 500),
   UPLOAD_DIR: z.string().default("./uploads"),
+
+  // Prometheus scrapes /metrics with this bearer token. When unset the
+  // endpoint returns 404 so an unconfigured deployment cannot leak metrics.
+  METRICS_TOKEN: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

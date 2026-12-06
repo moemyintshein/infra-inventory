@@ -97,8 +97,8 @@ PROJECT_NAME="${COMPOSE_PROJECT_NAME:-$(basename "$ROOT_DIR" | tr '[:upper:]' '[
 # Image naming differs between Compose implementations (docker: project-service,
 # podman-compose: project_service). Try the stable names first, then fallbacks.
 resolve_image() {
-  local service="$1" candidate
-  local override="IMAGE_$(echo "$service" | tr '[:lower:]' '[:upper:]')"
+  local service="$1" candidate override
+  override="IMAGE_$(echo "$service" | tr '[:lower:]' '[:upper:]')"
   if [ -n "${!override:-}" ]; then
     if image_exists "${!override}"; then
       printf '%s' "${!override}"

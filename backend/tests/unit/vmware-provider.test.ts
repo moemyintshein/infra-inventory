@@ -103,11 +103,22 @@ function vcenterFetch(onSoap?: (body: string) => Response): ReturnType<typeof vi
       case "/api/vcenter/datastore":
         return json([{ datastore: "datastore-1", name: "DS-PROD-01", type: "VMFS", capacity: 1000, free_space: 400 }]);
       case "/api/vcenter/host":
-        expect(url.searchParams.get("clusters")).toBe("domain-c1");
+        if (url.searchParams.has("clusters")) {
+          expect(url.searchParams.get("clusters")).toBe("domain-c1");
+          return json([{ host: "host-11", name: "esxi-prod-01", connection_state: "CONNECTED" }]);
+        }
+        // The provider also asks for datacenter-scoped hosts to find standalone
+        // ESXi hosts. host-11 is already covered by the cluster query, so it is
+        // filtered out and no extra VM call is made.
+        expect(url.searchParams.get("datacenters")).toBe("datacenter-1");
         return json([{ host: "host-11", name: "esxi-prod-01", connection_state: "CONNECTED" }]);
       case "/api/vcenter/vm":
-        expect(url.searchParams.get("clusters")).toBe("domain-c1");
-        return json([{ vm: "vm-101", name: "app-01", power_state: "POWERED_ON", cpu_count: 8, memory_size_MiB: 16384 }]);
+        if (url.searchParams.has("clusters")) {
+          expect(url.searchParams.get("clusters")).toBe("domain-c1");
+          return json([{ vm: "vm-101", name: "app-01", power_state: "POWERED_ON", cpu_count: 8, memory_size_MiB: 16384 }]);
+        }
+        expect(url.searchParams.get("hosts")).toBe("host-11");
+        return json([]);
       case "/api/vcenter/vm/vm-101":
         return json({
           vm: "vm-101",

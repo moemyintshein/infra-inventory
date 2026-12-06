@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { FileUp, KeyRound, ListChecks, ScrollText, Settings2, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
+import { FileUp, KeyRound, ListChecks, ScrollText, Settings2, ShieldCheck, SlidersHorizontal, Trash2, Users } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { PageHeader } from "@/components/shared/common";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/overlays";
@@ -8,6 +8,7 @@ import { UsersTab } from "@/features/admin/users-tab";
 import { RolesTab } from "@/features/admin/roles-tab";
 import { ReferenceTab } from "@/features/admin/reference-tab";
 import { SettingsTab } from "@/features/admin/settings-tab";
+import { RetentionTab } from "@/features/admin/retention-tab";
 import { AuthenticationTab } from "@/features/admin/authentication-tab";
 import { AuditTab } from "@/features/admin/audit-tab";
 import { ImportTab } from "@/features/admin/import-tab";
@@ -25,6 +26,7 @@ export function AdministrationPage() {
     reference: hasPermission("setting:manage"),
     authentication: hasPermission("setting:manage"),
     settings: hasPermission("setting:manage"),
+    retention: hasPermission("setting:manage"),
     audit: hasPermission("audit:read"),
     import: hasPermission("import:run"),
   };
@@ -68,6 +70,7 @@ export function AdministrationPage() {
           {can.reference ? <TabsTrigger value="reference"><ListChecks className="h-3.5 w-3.5" /> Reference data</TabsTrigger> : null}
           {can.authentication ? <TabsTrigger value="authentication"><ShieldCheck className="h-3.5 w-3.5" /> Authentication</TabsTrigger> : null}
           {can.settings ? <TabsTrigger value="settings"><SlidersHorizontal className="h-3.5 w-3.5" /> Settings</TabsTrigger> : null}
+          {can.retention ? <TabsTrigger value="retention"><Trash2 className="h-3.5 w-3.5" /> Retention</TabsTrigger> : null}
           {can.audit ? <TabsTrigger value="audit"><ScrollText className="h-3.5 w-3.5" /> Audit log</TabsTrigger> : null}
           {can.import ? <TabsTrigger value="import"><FileUp className="h-3.5 w-3.5" /> Import</TabsTrigger> : null}
         </TabsList>
@@ -77,6 +80,7 @@ export function AdministrationPage() {
         {can.reference ? <TabsContent value="reference"><ReferenceTab canManage={can.reference} /></TabsContent> : null}
         {can.authentication ? <TabsContent value="authentication"><AuthenticationTab canManage={can.authentication} /></TabsContent> : null}
         {can.settings ? <TabsContent value="settings"><SettingsTab canManage={can.settings} /></TabsContent> : null}
+        {can.retention ? <TabsContent value="retention"><RetentionTab /></TabsContent> : null}
         {can.audit ? <TabsContent value="audit"><AuditTab /></TabsContent> : null}
         {can.import ? <TabsContent value="import"><ImportTab /></TabsContent> : null}
       </Tabs>
